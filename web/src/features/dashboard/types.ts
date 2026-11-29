@@ -48,6 +48,20 @@ export interface ProfitSummary {
   last_sync_time: number
 }
 
+export type ProfitTrendGranularity = 'day' | 'month'
+
+export interface ProfitTrendPoint {
+  period: string
+  income_cny: number
+  expense_cny: number
+  net_cny: number
+}
+
+export interface ProfitTrends {
+  granularity: ProfitTrendGranularity
+  items: ProfitTrendPoint[]
+}
+
 export interface FlowQuotaDataItem {
   user_id?: number
   username?: string

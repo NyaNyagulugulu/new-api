@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -44,6 +45,18 @@ type ProfitSummary struct {
 	PendingConsumeCount  int64   `json:"pending_consume_count"`
 	UnpricedConsumeCount int64   `json:"unpriced_consume_count"`
 	LastSyncTime         int64   `json:"last_sync_time"`
+}
+
+type ProfitTrendPoint struct {
+	Period     string  `json:"period"`
+	IncomeCNY  float64 `json:"income_cny"`
+	ExpenseCNY float64 `json:"expense_cny"`
+	NetCNY     float64 `json:"net_cny"`
+}
+
+type ProfitTrends struct {
+	Granularity string              `json:"granularity"`
+	Items       []*ProfitTrendPoint `json:"items"`
 }
 
 // PendingUpstreamBillingChannels returns channels that still have New API
@@ -218,6 +231,96 @@ func GetProfitSummary(startTimestamp int64, endTimestamp int64) (*ProfitSummary,
 	}
 	summary.NetCNY = summary.IncomeCNY - summary.ExpenseCNY
 	return summary, nil
+}
+
+func profitTrendPeriod(timestamp int64, granularity string) string {
+	value := time.Unix(timestamp, 0).In(time.Local)
+	if granularity == "month" {
+		return value.Format("2006-01")
+	}
+	return value.Format("2006-01-02")
+}
+
+func profitTrendStart(timestamp int64, granularity string) time.Time {
+	value := time.Unix(timestamp, 0).In(time.Local)
+	if granularity == "month" {
+		return time.Date(value.Year(), value.Month(), 1, 0, 0, 0, 0, time.Local)
+	}
+	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.Local)
+}
+
+func nextProfitTrendPeriod(value time.Time, granularity string) time.Time {
+	if granularity == "month" {
+		return value.AddDate(0, 1, 0)
+	}
+	return value.AddDate(0, 0, 1)
+}
+
+// GetProfitTrends returns period buckets in local time so the dashboard can
+// render daily and monthly income, expense, and net statistics.
+func GetProfitTrends(startTimestamp int64, endTimestamp int64, granularity string) (*ProfitTrends, error) {
+	if granularity != "month" {
+		granularity = "day"
+	}
+	if startTimestamp <= 0 || endTimestamp < startTimestamp {
+		return nil, fmt.Errorf("invalid profit trend time range")
+	}
+
+	points := make(map[string]*ProfitTrendPoint)
+	first := profitTrendStart(startTimestamp, granularity)
+	last := profitTrendStart(endTimestamp, granularity)
+	ordered := make([]*ProfitTrendPoint, 0)
+	for current := first; !current.After(last); current = nextProfitTrendPeriod(current, granularity) {
+		period := current.Format("2006-01-02")
+		if granularity == "month" {
+			period = current.Format("2006-01")
+		}
+		point := &ProfitTrendPoint{Period: period}
+		points[period] = point
+		ordered = append(ordered, point)
+	}
+
+	var topups []Log
+	if err := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
+		Select("created_at, quota, content, other").
+		Where("type = ?", LogTypeTopup).
+		Find(&topups).Error; err != nil {
+		return nil, err
+	}
+	for i := range topups {
+		quota := int64(topups[i].Quota)
+		if quota <= 0 {
+			quota = legacyTopupQuota(&topups[i])
+		}
+		if quota <= 0 || common.QuotaPerUnit <= 0 {
+			continue
+		}
+		period := profitTrendPeriod(topups[i].CreatedAt, granularity)
+		if point := points[period]; point != nil {
+			point.IncomeCNY += float64(quota) / float64(common.QuotaPerUnit)
+		}
+	}
+
+	var consumes []struct {
+		CreatedAt       int64
+		UpstreamCostCNY float64 `gorm:"column:upstream_cost_cny"`
+	}
+	if err := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
+		Select("created_at, upstream_cost_usd AS upstream_cost_cny").
+		Where("type = ? AND upstream_billing_status = ?", LogTypeConsume, UpstreamBillingStatusSynced).
+		Find(&consumes).Error; err != nil {
+		return nil, err
+	}
+	for _, consume := range consumes {
+		period := profitTrendPeriod(consume.CreatedAt, granularity)
+		if point := points[period]; point != nil {
+			point.ExpenseCNY += consume.UpstreamCostCNY
+		}
+	}
+	for _, point := range ordered {
+		point.NetCNY = point.IncomeCNY - point.ExpenseCNY
+	}
+	return &ProfitTrends{Granularity: granularity, Items: ordered}, nil
 }
 
 var leadingNumberPattern = regexp.MustCompile(`[-+]?\d[\d,]*\.?\d*`)

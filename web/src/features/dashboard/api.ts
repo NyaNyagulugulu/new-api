@@ -21,6 +21,8 @@ import { api } from '@/lib/api'
 import type {
   FlowQuotaDataItem,
   ProfitSummary,
+  ProfitTrendGranularity,
+  ProfitTrends,
   QuotaDataItem,
   UptimeGroupResult,
 } from './types'
@@ -76,6 +78,19 @@ export async function getProfitSummary(params?: {
     message?: string
     data: ProfitSummary
   }>('/api/data/profit', { params })
+  return res.data
+}
+
+export async function getProfitTrends(params: {
+  granularity: ProfitTrendGranularity
+  start_timestamp: number
+  end_timestamp: number
+}) {
+  const res = await api.get<{
+    success: boolean
+    message?: string
+    data: ProfitTrends
+  }>('/api/data/profit/trends', { params })
   return res.data
 }
 

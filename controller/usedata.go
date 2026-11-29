@@ -75,6 +75,28 @@ func GetProfitSummary(c *gin.Context) {
 	})
 }
 
+func GetProfitTrends(c *gin.Context) {
+	startTimestamp, endTimestamp, ok := parseFlowQuotaTimeRange(c)
+	if !ok {
+		return
+	}
+	granularity := c.DefaultQuery("granularity", "day")
+	if granularity != "day" && granularity != "month" {
+		common.ApiErrorMsg(c, "invalid granularity")
+		return
+	}
+	trends, err := model.GetProfitTrends(startTimestamp, endTimestamp, granularity)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    trends,
+	})
+}
+
 func GetUserQuotaDates(c *gin.Context) {
 	userId := c.GetInt("id")
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)

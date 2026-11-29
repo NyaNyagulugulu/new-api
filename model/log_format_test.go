@@ -222,6 +222,13 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					assert.Equal(t, int64(2), summary.PricedConsumeCount)
 					assert.Zero(t, summary.PendingConsumeCount)
 					assert.Equal(t, int64(1), summary.UnpricedConsumeCount)
+
+					trends, err := GetProfitTrends(100, 100, "day")
+					require.NoError(t, err)
+					require.Len(t, trends.Items, 1)
+					assert.InDelta(t, 4, trends.Items[0].IncomeCNY, 1e-12)
+					assert.InDelta(t, 0.65, trends.Items[0].ExpenseCNY, 1e-12)
+					assert.InDelta(t, 3.35, trends.Items[0].NetCNY, 1e-12)
 				})
 			}
 		})

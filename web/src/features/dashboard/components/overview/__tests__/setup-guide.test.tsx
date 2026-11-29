@@ -34,6 +34,10 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { OverviewDashboard } from '../overview-dashboard'
 
+vi.mock('@visactor/react-vchart', () => ({
+  VChart: () => <div data-testid='profit-trend-chart' />,
+}))
+
 const storageKey = 'dashboard_overview_setup_guide_expanded'
 let client: QueryClient
 let keyLookupError: Error | null
@@ -109,6 +113,29 @@ beforeEach(() => {
             },
           },
         }
+      case '/api/data/profit/trends': {
+        const granularity =
+          (config?.params as { granularity?: string } | undefined)
+            ?.granularity ?? 'day'
+        const count = granularity === 'month' ? 12 : 14
+        return {
+          data: {
+            success: true,
+            data: {
+              granularity,
+              items: Array.from({ length: count }, (_, index) => ({
+                period:
+                  granularity === 'month'
+                    ? `2026-${String(index + 1).padStart(2, '0')}`
+                    : `2026-11-${String(index + 1).padStart(2, '0')}`,
+                income_cny: index + 1,
+                expense_cny: index,
+                net_cny: 1,
+              })),
+            },
+          },
+        }
+      }
       default:
         throw new Error(`Unexpected dashboard request: ${url}`)
     }
@@ -289,8 +316,11 @@ describe('overview setup guide', () => {
       })
     ).toBeVisible()
     expect(await screen.findByText('Total income')).toBeVisible()
-    expect(screen.getByText('Upstream expense')).toBeVisible()
-    expect(screen.getByText('Net income')).toBeVisible()
+    expect(screen.getAllByText('Upstream expense').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Net income').length).toBeGreaterThan(0)
+    expect(screen.getByText('Profit statistics')).toBeVisible()
+    expect(screen.getByText('Daily statistics')).toBeVisible()
+    expect(screen.getByText('Monthly statistics')).toBeVisible()
     expect(
       await screen.findByText(
         '1 consumption records are pending or have no synchronized upstream cost.'
