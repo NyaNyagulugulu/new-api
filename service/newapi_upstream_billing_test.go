@@ -48,7 +48,7 @@ func TestFetchNewAPIUpstreamBillingLogs(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, "request-ok", entries[0].RequestID)
 	assert.Equal(t, int64(200000), entries[0].Quota)
-	assert.InDelta(t, 0.4, entries[0].CostUSD, 1e-12)
+	assert.InDelta(t, 0.4, entries[0].CostCNY, 1e-12)
 	assert.Equal(t, float64(500000), entries[0].QuotaPerUnit)
 }
 

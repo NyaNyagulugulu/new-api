@@ -183,7 +183,7 @@ export function CommonLogMobileCard<TData>(props: {
               {isAdminView && log.type === 2 ? (
                 <LogProfitDisplay
                   quota={log.quota}
-                  upstreamCostUSD={log.upstream_cost_usd}
+                  upstreamCostCNY={log.upstream_cost_cny}
                   upstreamBillingStatus={log.upstream_billing_status}
                   other={other}
                 />

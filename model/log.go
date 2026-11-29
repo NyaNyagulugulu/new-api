@@ -79,9 +79,10 @@ type Log struct {
 	// Upstream billing is administrator-only. User log projections clear these
 	// fields before serialization; the database columns remain available to
 	// aggregate profit without parsing the Other JSON blob.
-	UpstreamQuota           int64   `json:"upstream_quota,omitempty" gorm:"bigint;default:0"`
-	UpstreamQuotaPerUnit    float64 `json:"upstream_quota_per_unit,omitempty" gorm:"default:0"`
-	UpstreamCostUSD         float64 `json:"upstream_cost_usd,omitempty" gorm:"default:0"`
+	UpstreamQuota        int64   `json:"upstream_quota,omitempty" gorm:"bigint;default:0"`
+	UpstreamQuotaPerUnit float64 `json:"upstream_quota_per_unit,omitempty" gorm:"default:0"`
+	// The database column retains its historical name; all values are CNY.
+	UpstreamCostCNY         float64 `json:"upstream_cost_cny,omitempty" gorm:"column:upstream_cost_usd;default:0"`
 	UpstreamBillingStatus   string  `json:"upstream_billing_status,omitempty" gorm:"type:varchar(32);default:'';index:idx_logs_upstream_billing_status"`
 	UpstreamBillingSyncTime int64   `json:"upstream_billing_sync_time,omitempty" gorm:"bigint;default:0"`
 	Other                   string  `json:"other"`
@@ -135,7 +136,7 @@ func clearUpstreamBilling(log *Log) {
 	}
 	log.UpstreamQuota = 0
 	log.UpstreamQuotaPerUnit = 0
-	log.UpstreamCostUSD = 0
+	log.UpstreamCostCNY = 0
 	log.UpstreamBillingStatus = ""
 	log.UpstreamBillingSyncTime = 0
 }

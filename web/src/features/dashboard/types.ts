@@ -37,10 +37,10 @@ export interface QuotaDataItem {
 
 export interface ProfitSummary {
   income_quota: number
-  income_usd: number
+  income_cny: number
   income_count: number
-  expense_usd: number
-  net_usd: number
+  expense_cny: number
+  net_cny: number
   total_consume_count: number
   priced_consume_count: number
   pending_consume_count: number

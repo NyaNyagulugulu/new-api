@@ -47,7 +47,7 @@ export const usageLogSchema = z.object({
   upstream_request_id: z.string().default(''),
   upstream_quota: z.number().optional(),
   upstream_quota_per_unit: z.number().optional(),
-  upstream_cost_usd: z.number().optional(),
+  upstream_cost_cny: z.number().optional(),
   upstream_billing_status: z.string().optional(),
   upstream_billing_sync_time: z.number().optional(),
 })

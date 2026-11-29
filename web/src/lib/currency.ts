@@ -635,3 +635,22 @@ export function formatLocalCurrencyAmount(
 
   return formatCurrencyValue(amount, merged, meta)
 }
+
+/**
+ * Format an amount whose unit is always CNY.
+ *
+ * Use for billing data whose source reports CNY directly. This deliberately
+ * ignores the configured quota display type and exchange rate.
+ */
+export function formatCNYAmount(
+  amount: number | null | undefined,
+  options?: CurrencyFormatOptions
+): string {
+  if (amount == null || Number.isNaN(amount)) return '-'
+  return formatCurrencyValue(amount, mergeOptions(options), {
+    kind: 'currency',
+    symbol: '¥',
+    currencyCode: 'CNY',
+    exchangeRate: 1,
+  })
+}

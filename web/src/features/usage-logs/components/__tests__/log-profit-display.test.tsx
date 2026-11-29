@@ -40,39 +40,39 @@ describe('log profit display', () => {
     render(
       <LogProfitDisplay
         quota={250000}
-        upstreamCostUSD={0.4}
+        upstreamCostCNY={0.4}
         upstreamBillingStatus='synced'
         other={null}
       />
     )
 
     expect(
-      screen.getByText('+$0.1').closest('[data-slot="status-badge"]')
+      screen.getByText('+¥0.1').closest('[data-slot="status-badge"]')
     ).toHaveClass('text-success')
-    expect(screen.getByText('Upstream $0.4')).toBeVisible()
+    expect(screen.getByText('Upstream ¥0.4')).toBeVisible()
   })
 
   test('shows loss in red with the higher upstream deduction', () => {
     render(
       <LogProfitDisplay
         quota={250000}
-        upstreamCostUSD={0.6}
+        upstreamCostCNY={0.6}
         upstreamBillingStatus='synced'
         other={null}
       />
     )
 
     expect(
-      screen.getByText('-$0.1').closest('[data-slot="status-badge"]')
+      screen.getByText('-¥0.1').closest('[data-slot="status-badge"]')
     ).toHaveClass('text-destructive')
-    expect(screen.getByText('Upstream $0.6')).toBeVisible()
+    expect(screen.getByText('Upstream ¥0.6')).toBeVisible()
   })
 
   test('shows synchronization state until the upstream charge is available', () => {
     render(
       <LogProfitDisplay
         quota={250000}
-        upstreamCostUSD={0}
+        upstreamCostCNY={0}
         upstreamBillingStatus='pending'
         other={null}
       />
@@ -92,13 +92,13 @@ describe('log profit display', () => {
     render(
       <LogProfitDisplay
         quota={250000}
-        upstreamCostUSD={0.4}
+        upstreamCostCNY={0.4}
         upstreamBillingStatus='synced'
         other={null}
       />
     )
 
-    expect(screen.getByText('+$0.1')).toBeVisible()
-    expect(screen.getByText('Upstream $0.4')).toBeVisible()
+    expect(screen.getByText('+¥0.1')).toBeVisible()
+    expect(screen.getByText('Upstream ¥0.4')).toBeVisible()
   })
 })

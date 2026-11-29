@@ -29,16 +29,16 @@ type UpstreamBillingEntry struct {
 	RequestID       string
 	Quota           int64
 	QuotaPerUnit    float64
-	CostUSD         float64
+	CostCNY         float64
 	BillingSyncTime int64
 }
 
 type ProfitSummary struct {
 	IncomeQuota          int64   `json:"income_quota"`
-	IncomeUSD            float64 `json:"income_usd"`
+	IncomeCNY            float64 `json:"income_cny"`
 	IncomeCount          int64   `json:"income_count"`
-	ExpenseUSD           float64 `json:"expense_usd"`
-	NetUSD               float64 `json:"net_usd"`
+	ExpenseCNY           float64 `json:"expense_cny"`
+	NetCNY               float64 `json:"net_cny"`
 	TotalConsumeCount    int64   `json:"total_consume_count"`
 	PricedConsumeCount   int64   `json:"priced_consume_count"`
 	PendingConsumeCount  int64   `json:"pending_consume_count"`
@@ -89,7 +89,7 @@ func ApplyUpstreamBilling(channelID int, entries []UpstreamBillingEntry) (int64,
 				Updates(map[string]any{
 					"upstream_quota":             entry.Quota,
 					"upstream_quota_per_unit":    entry.QuotaPerUnit,
-					"upstream_cost_usd":          entry.CostUSD,
+					"upstream_cost_usd":          entry.CostCNY,
 					"upstream_billing_status":    UpstreamBillingStatusSynced,
 					"upstream_billing_sync_time": entry.BillingSyncTime,
 				})
@@ -143,7 +143,7 @@ type profitConsumeTotals struct {
 	TotalCount   int64   `gorm:"column:total_count"`
 	PricedCount  int64   `gorm:"column:priced_count"`
 	PendingCount int64   `gorm:"column:pending_count"`
-	ExpenseUSD   float64 `gorm:"column:expense_usd"`
+	ExpenseCNY   float64 `gorm:"column:expense_cny"`
 	LastSyncTime int64   `gorm:"column:last_sync_time"`
 }
 
@@ -196,7 +196,7 @@ func GetProfitSummary(startTimestamp int64, endTimestamp int64) (*ProfitSummary,
 		Select(`COUNT(*) AS total_count,
 			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN 1 ELSE 0 END), 0) AS priced_count,
 			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN 1 ELSE 0 END), 0) AS pending_count,
-			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN upstream_cost_usd ELSE 0 END), 0) AS expense_usd,
+			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN upstream_cost_usd ELSE 0 END), 0) AS expense_cny,
 			COALESCE(MAX(upstream_billing_sync_time), 0) AS last_sync_time`,
 			UpstreamBillingStatusSynced,
 			UpstreamBillingStatusPending,
@@ -207,16 +207,16 @@ func GetProfitSummary(startTimestamp int64, endTimestamp int64) (*ProfitSummary,
 		return nil, err
 	}
 
-	summary.ExpenseUSD = consume.ExpenseUSD
+	summary.ExpenseCNY = consume.ExpenseCNY
 	summary.TotalConsumeCount = consume.TotalCount
 	summary.PricedConsumeCount = consume.PricedCount
 	summary.PendingConsumeCount = consume.PendingCount
 	summary.UnpricedConsumeCount = max(consume.TotalCount-consume.PricedCount, 0)
 	summary.LastSyncTime = consume.LastSyncTime
 	if common.QuotaPerUnit > 0 {
-		summary.IncomeUSD = float64(summary.IncomeQuota) / float64(common.QuotaPerUnit)
+		summary.IncomeCNY = float64(summary.IncomeQuota) / float64(common.QuotaPerUnit)
 	}
-	summary.NetUSD = summary.IncomeUSD - summary.ExpenseUSD
+	summary.NetCNY = summary.IncomeCNY - summary.ExpenseCNY
 	return summary, nil
 }
 
@@ -324,7 +324,7 @@ func validateUpstreamBillingEntry(entry UpstreamBillingEntry) error {
 	if entry.QuotaPerUnit <= 0 || math.IsNaN(entry.QuotaPerUnit) || math.IsInf(entry.QuotaPerUnit, 0) {
 		return fmt.Errorf("upstream quota_per_unit must be positive")
 	}
-	if entry.CostUSD < 0 || math.IsNaN(entry.CostUSD) || math.IsInf(entry.CostUSD, 0) {
+	if entry.CostCNY < 0 || math.IsNaN(entry.CostCNY) || math.IsInf(entry.CostCNY, 0) {
 		return fmt.Errorf("upstream cost must be finite and non-negative")
 	}
 	return nil

@@ -17,21 +17,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 import { useTranslation } from 'react-i18next'
 
 import { StatusBadge } from '@/components/status-badge'
-import { formatBillingCurrencyFromUSD } from '@/lib/currency'
+import { formatCNYAmount } from '@/lib/currency'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import type { LogOtherData } from '../types'
 
 interface LogProfitDisplayProps {
   quota: number
-  upstreamCostUSD?: number
+  upstreamCostCNY?: number
   upstreamBillingStatus?: string
   other: LogOtherData | null
 }
 
-function formatProfit(valueUSD: number): string {
-  const sign = valueUSD >= 0 ? '+' : '-'
-  return `${sign}${formatBillingCurrencyFromUSD(Math.abs(valueUSD), {
+function formatProfit(valueCNY: number): string {
+  const sign = valueCNY >= 0 ? '+' : '-'
+  return `${sign}${formatCNYAmount(Math.abs(valueCNY), {
     digitsLarge: 4,
     digitsSmall: 6,
     abbreviate: false,
@@ -77,22 +77,22 @@ export function LogProfitDisplay(props: LogProfitDisplayProps) {
       : props.quota
   const effectiveQuotaPerUnit =
     quotaPerUnit && quotaPerUnit > 0 ? quotaPerUnit : 500000
-  const chargedUSD = chargedQuota / effectiveQuotaPerUnit
-  const upstreamCostUSD = props.upstreamCostUSD ?? 0
-  const profitUSD = chargedUSD - upstreamCostUSD
-  const upstreamCost = formatBillingCurrencyFromUSD(upstreamCostUSD, {
+  const chargedCNY = chargedQuota / effectiveQuotaPerUnit
+  const upstreamCostCNY = props.upstreamCostCNY ?? 0
+  const profitCNY = chargedCNY - upstreamCostCNY
+  const upstreamCost = formatCNYAmount(upstreamCostCNY, {
     digitsLarge: 4,
     digitsSmall: 6,
     abbreviate: false,
     minimumNonZero: 0.000001,
   })
-  const profit = formatProfit(profitUSD)
+  const profit = formatProfit(profitCNY)
 
   return (
     <div className='inline-flex min-w-0 flex-wrap items-center gap-1'>
       <StatusBadge
         label={profit}
-        variant={profitUSD >= 0 ? 'success' : 'red'}
+        variant={profitCNY >= 0 ? 'success' : 'red'}
         size='sm'
         copyable={false}
         title={`${t('Profit')}: ${profit}`}

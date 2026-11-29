@@ -86,10 +86,10 @@ beforeEach(() => {
             success: true,
             data: {
               income_quota: 1000000,
-              income_usd: 2,
+              income_cny: 2,
               income_count: 2,
-              expense_usd: 0.65,
-              net_usd: 1.35,
+              expense_cny: 0.65,
+              net_cny: 1.35,
               total_consume_count: 3,
               priced_consume_count: 2,
               pending_consume_count: 0,

@@ -347,15 +347,15 @@ func fetchNewAPIUpstreamBillingLogs(ctx context.Context, channel *model.Channel,
 			upstreamLog.Quota < 0 {
 			continue
 		}
-		costUSD := float64(upstreamLog.Quota) / quotaPerUnit
-		if math.IsNaN(costUSD) || math.IsInf(costUSD, 0) {
+		costCNY := float64(upstreamLog.Quota) / quotaPerUnit
+		if math.IsNaN(costCNY) || math.IsInf(costCNY, 0) {
 			continue
 		}
 		entries = append(entries, model.UpstreamBillingEntry{
 			RequestID:       upstreamLog.RequestID,
 			Quota:           upstreamLog.Quota,
 			QuotaPerUnit:    quotaPerUnit,
-			CostUSD:         costUSD,
+			CostCNY:         costCNY,
 			BillingSyncTime: now,
 		})
 	}

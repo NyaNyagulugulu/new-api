@@ -26,7 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getProfitSummary } from '@/features/dashboard/api'
 import dayjs from '@/lib/dayjs'
-import { formatBillingCurrencyFromUSD } from '@/lib/currency'
+import { formatCNYAmount } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -36,7 +36,7 @@ import { StatCard } from '../ui/stat-card'
 const PROFIT_REFRESH_INTERVAL = 30 * 1000
 
 function formatProfitAmount(value: number): string {
-  return formatBillingCurrencyFromUSD(value, {
+  return formatCNYAmount(value, {
     digitsLarge: 4,
     digitsSmall: 6,
     abbreviate: false,
@@ -62,7 +62,7 @@ export function ProfitabilityPanel() {
     staleTime: 15 * 1000,
   })
   const data = query.data
-  const netPositive = (data?.net_usd ?? 0) >= 0
+  const netPositive = (data?.net_cny ?? 0) >= 0
   const syncIssues = data?.unpriced_consume_count ?? 0
 
   return (
@@ -109,7 +109,7 @@ export function ProfitabilityPanel() {
       <div className='grid gap-3 p-4 sm:grid-cols-3 sm:p-5'>
         <ProfitCard
           title={t('Total income')}
-          value={data?.income_usd}
+          value={data?.income_cny}
           description={t('All wallet top-ups')}
           icon={TrendingUp}
           loading={query.isLoading}
@@ -123,7 +123,7 @@ export function ProfitabilityPanel() {
         />
         <ProfitCard
           title={t('Upstream expense')}
-          value={data?.expense_usd}
+          value={data?.expense_cny}
           description={t('Synchronized New API upstream deductions')}
           icon={TrendingDown}
           loading={query.isLoading}
@@ -139,7 +139,7 @@ export function ProfitabilityPanel() {
         />
         <ProfitCard
           title={t('Net income')}
-          value={data?.net_usd}
+          value={data?.net_cny}
           description={t('Income after upstream deductions')}
           icon={ChartNoAxesCombined}
           loading={query.isLoading}

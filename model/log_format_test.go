@@ -46,7 +46,7 @@ func TestFormatUserLogsStripsUpstreamBilling(t *testing.T) {
 	logs := []*Log{{
 		UpstreamQuota:           200000,
 		UpstreamQuotaPerUnit:    500000,
-		UpstreamCostUSD:         0.4,
+		UpstreamCostCNY:         0.4,
 		UpstreamBillingStatus:   UpstreamBillingStatusSynced,
 		UpstreamBillingSyncTime: 123,
 	}}
@@ -55,7 +55,7 @@ func TestFormatUserLogsStripsUpstreamBilling(t *testing.T) {
 
 	assert.Zero(t, logs[0].UpstreamQuota)
 	assert.Zero(t, logs[0].UpstreamQuotaPerUnit)
-	assert.Zero(t, logs[0].UpstreamCostUSD)
+	assert.Zero(t, logs[0].UpstreamCostCNY)
 	assert.Empty(t, logs[0].UpstreamBillingStatus)
 	assert.Zero(t, logs[0].UpstreamBillingSyncTime)
 }
@@ -166,7 +166,7 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 							ChannelId:             5,
 							UpstreamRequestId:     "already-synced",
 							UpstreamBillingStatus: UpstreamBillingStatusSynced,
-							UpstreamCostUSD:       0.25,
+							UpstreamCostCNY:       0.25,
 							CreatedAt:             100,
 						},
 						{
@@ -184,14 +184,14 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 							RequestID:       "upstream-request",
 							Quota:           200000,
 							QuotaPerUnit:    500000,
-							CostUSD:         0.4,
+							CostCNY:         0.4,
 							BillingSyncTime: 123,
 						},
 						{
 							RequestID:       "already-synced",
 							Quota:           300000,
 							QuotaPerUnit:    500000,
-							CostUSD:         0.6,
+							CostCNY:         0.6,
 							BillingSyncTime: 123,
 						},
 					})
@@ -201,11 +201,11 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					var first Log
 					require.NoError(t, db.Where("upstream_request_id = ?", "upstream-request").First(&first).Error)
 					assert.Equal(t, UpstreamBillingStatusSynced, first.UpstreamBillingStatus)
-					assert.InDelta(t, 0.4, first.UpstreamCostUSD, 1e-12)
+					assert.InDelta(t, 0.4, first.UpstreamCostCNY, 1e-12)
 
 					var second Log
 					require.NoError(t, db.Where("upstream_request_id = ?", "already-synced").First(&second).Error)
-					assert.InDelta(t, 0.25, second.UpstreamCostUSD, 1e-12)
+					assert.InDelta(t, 0.25, second.UpstreamCostCNY, 1e-12)
 
 					expired, err := ExpirePendingUpstreamBilling(100)
 					require.NoError(t, err)
@@ -214,9 +214,9 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					summary, err := GetProfitSummary(0, 0)
 					require.NoError(t, err)
 					assert.Equal(t, int64(2000000), summary.IncomeQuota)
-					assert.InDelta(t, 4, summary.IncomeUSD, 1e-12)
-					assert.InDelta(t, 0.65, summary.ExpenseUSD, 1e-12)
-					assert.InDelta(t, 3.35, summary.NetUSD, 1e-12)
+					assert.InDelta(t, 4, summary.IncomeCNY, 1e-12)
+					assert.InDelta(t, 0.65, summary.ExpenseCNY, 1e-12)
+					assert.InDelta(t, 3.35, summary.NetCNY, 1e-12)
 					assert.Equal(t, int64(3), summary.IncomeCount)
 					assert.Equal(t, int64(3), summary.TotalConsumeCount)
 					assert.Equal(t, int64(2), summary.PricedConsumeCount)
