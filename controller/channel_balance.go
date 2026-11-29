@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -74,6 +75,102 @@ type pluginKeyBalance struct {
 	key    string
 	result jsplugin.BalanceResult
 	err    error
+}
+
+type builtinKeyBalance struct {
+	index  int
+	key    string
+	result channelBalanceResult
+	err    error
+}
+
+func queryBuiltinKeyBalance(channel *model.Channel, key string) (channelBalanceResult, error) {
+	copy := *channel
+	copy.Id = 0
+	copy.Key = key
+	copy.BalanceDetail = nil
+	copy.ChannelInfo.IsMultiKey = false
+
+	if copy.Type == constant.ChannelTypeAdvancedCustom {
+		if balance, err := updateChannelNewAPIBalance(&copy); err == nil {
+			return channelBalanceResult{Balance: balance}, nil
+		}
+		return fetchAdvancedCustomBalance(&copy)
+	}
+	balance, err := updateStandardChannelBalance(&copy)
+	return channelBalanceResult{Balance: balance}, err
+}
+
+// updateBuiltinMultiKeyChannelBalance queries every key independently and sums
+// the successful USD balances into the channel balance.
+func updateBuiltinMultiKeyChannelBalance(channel *model.Channel) ([]builtinKeyBalance, *model.ChannelBalanceDetail, error) {
+	keys := channel.GetKeys()
+	balances := make([]builtinKeyBalance, 0, len(keys))
+	cache := make(map[string]builtinKeyBalance)
+	for index, key := range keys {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		cached, ok := cache[key]
+		if !ok {
+			result, err := withBalanceTimeout(func() (channelBalanceResult, error) {
+				return queryBuiltinKeyBalance(channel, key)
+			})
+			if err != nil {
+				err = fmt.Errorf("%s", balanceErrorText(err, key))
+			}
+			cached = builtinKeyBalance{key: key, result: result, err: err}
+			cache[key] = cached
+		}
+		balances = append(balances, builtinKeyBalance{
+			index:  index,
+			key:    key,
+			result: cached.result,
+			err:    cached.err,
+		})
+	}
+	if len(balances) == 0 {
+		return nil, nil, nil
+	}
+
+	records := make(map[int]model.ChannelBalanceDetail, len(balances))
+	var failure error
+	succeeded := false
+	for _, balance := range balances {
+		record := model.ChannelBalanceDetail{}
+		if balance.err != nil {
+			record.Error = balance.err.Error()
+			if failure == nil {
+				failure = balance.err
+			}
+		} else if balance.result.RawResponse != "" {
+			record.Error = errors.New("upstream balance response was not recognized").Error()
+			if failure == nil {
+				failure = errors.New("upstream balance response was not recognized")
+			}
+		} else {
+			succeeded = true
+			amount := balance.result.Balance
+			record.BalanceResult = jsplugin.BalanceResult{
+				Amount:   &amount,
+				Currency: "USD",
+				Windows:  []jsplugin.BalanceWindow{},
+			}
+		}
+		records[balance.index] = record
+	}
+	detail, err := service.UpdatePluginKeyBalances(channel, records)
+	if err != nil {
+		common.SysError(common.LogText("failed to store multi-key balance detail: channel_id=%d, error=%v", channel.Id, err))
+	}
+	if detail != nil && detail.Amount != nil {
+		channel.Balance = *detail.Amount
+	}
+	if !succeeded {
+		return balances, detail, failure
+	}
+	return balances, detail, nil
 }
 
 // pluginReportsBalance reports whether a plugin exports the balance hooks.
@@ -214,7 +311,18 @@ func updateBalanceInRun(channel *model.Channel) {
 		return
 	}
 	if channel.ChannelInfo.IsMultiKey {
-		return // built-in multi-key channels have no balance query
+		balances, _, _ := updateBuiltinMultiKeyChannelBalance(channel)
+		for _, balance := range balances {
+			if balance.err != nil || balance.result.RawResponse != "" ||
+				!emptyBalance(jsplugin.BalanceResult{Amount: &balance.result.Balance}) {
+				continue
+			}
+			service.DisableChannel(
+				*types.NewChannelError(channel.Id, channel.Type, channel.Name, true, balance.key, channel.GetAutoBan()),
+				"Insufficient balance",
+			)
+		}
+		return
 	}
 	result, err := withBalanceTimeout(func() (channelBalanceResult, error) {
 		return updateChannelBalance(channel)

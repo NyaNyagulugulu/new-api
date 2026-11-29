@@ -627,6 +627,10 @@ func fetchAdvancedCustomBalance(channel *model.Channel) (channelBalanceResult, e
 // updateChannelBalance queries a built-in channel type's balance and stores
 // its detail next to the USD balance the query writes.
 func updateChannelBalance(channel *model.Channel) (channelBalanceResult, error) {
+	if channel.ChannelInfo.IsMultiKey {
+		_, detail, err := updateBuiltinMultiKeyChannelBalance(channel)
+		return channelBalanceResult{Balance: channel.Balance, Detail: detail}, err
+	}
 	var result channelBalanceResult
 	var err error
 	if channel.Type == constant.ChannelTypeAdvancedCustom {
@@ -745,12 +749,16 @@ func UpdateChannelBalance(c *gin.Context) {
 		})
 		return
 	}
-	if channel.ChannelInfo.IsMultiKey {
-		common.ApiErrorT(c, "Multi-key channels do not support balance queries")
-		return
-	}
 	result, err := updateChannelBalance(channel)
 	if err != nil {
+		if channel.ChannelInfo.IsMultiKey && result.Detail != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success":        false,
+				"message":        err.Error(),
+				"balance_detail": result.Detail,
+			})
+			return
+		}
 		common.ApiError(c, err)
 		return
 	}

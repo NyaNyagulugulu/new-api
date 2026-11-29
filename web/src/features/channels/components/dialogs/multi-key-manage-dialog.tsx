@@ -60,7 +60,6 @@ import {
   deleteDisabledMultiKeys,
 } from '../../api'
 import {
-  CHANNEL_TYPE_TASK_PLUGIN,
   MULTI_KEY_FILTER_OPTIONS,
 } from '../../constants'
 import {
@@ -89,11 +88,8 @@ export function MultiKeyManageDialog({
   const { t, i18n } = useTranslation()
   const { currentRow } = useChannels()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  // A plugin channel queries the balance of each key.
-  const keyBalances =
-    currentRow?.type === CHANNEL_TYPE_TASK_PLUGIN
-      ? currentRow.balance_detail?.keys
-      : undefined
+  // A multi-key balance query keeps each key's own result.
+  const keyBalances = currentRow?.balance_detail?.keys
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.auth.user)
   const canEditSensitive = hasPermission(

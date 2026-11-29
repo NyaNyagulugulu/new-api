@@ -181,3 +181,60 @@ func TestUpdateChannelNewAPIBalanceUsesTheSmallerRemainingQuota(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateChannelBalanceSumsNewAPICompatibleMultiKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		channelType int
+	}{
+		{name: "New API", channelType: constant.ChannelTypeNewAPI},
+		{name: "Advanced Custom New API compatible", channelType: constant.ChannelTypeAdvancedCustom},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupSub2APIBalanceTest(t)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/usage/token/":
+					remaining := map[string]string{
+						"Bearer sk-a": `{"code":true,"data":{"total_available":1000000,"unlimited_quota":false}}`,
+						"Bearer sk-b": `{"code":true,"data":{"total_available":1500000,"unlimited_quota":false}}`,
+					}[r.Header.Get("Authorization")]
+					_, _ = w.Write([]byte(remaining))
+				case "/api/status":
+					_, _ = w.Write([]byte(`{"success":true,"data":{"quota_per_unit":500000}}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			baseURL := server.URL
+			channel := &model.Channel{
+				Type:    tc.channelType,
+				BaseURL: &baseURL,
+				Key:     "sk-a\nsk-b",
+				Name:    "multi-key upstream",
+				ChannelInfo: model.ChannelInfo{
+					IsMultiKey:   true,
+					MultiKeySize: 2,
+				},
+			}
+			require.NoError(t, model.DB.Create(channel).Error)
+
+			result, err := updateChannelBalance(channel)
+
+			require.NoError(t, err)
+			assert.InDelta(t, 5, result.Balance, 1e-9)
+			assert.InDelta(t, 5, channel.Balance, 1e-9)
+			require.NotNil(t, result.Detail)
+			require.Len(t, result.Detail.Keys, 2)
+			assert.InDelta(t, 2, *result.Detail.Keys["0"].Amount, 1e-9)
+			assert.InDelta(t, 3, *result.Detail.Keys["1"].Amount, 1e-9)
+
+			var stored model.Channel
+			require.NoError(t, model.DB.First(&stored, channel.Id).Error)
+			assert.InDelta(t, 5, stored.Balance, 1e-9)
+			require.NotNil(t, stored.GetBalanceDetail())
+			assert.InDelta(t, 5, *stored.GetBalanceDetail().Amount, 1e-9)
+		})
+	}
+}

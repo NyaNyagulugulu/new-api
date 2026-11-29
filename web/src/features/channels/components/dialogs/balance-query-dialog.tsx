@@ -30,14 +30,17 @@ import { Dialog } from '@/components/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { IconBadge } from '@/components/ui/icon-badge'
+import { StatusBadge } from '@/components/status-badge'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { createServerError } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 
 import { getCodexUsage, updateChannelBalance } from '../../api'
 import { channelsQueryKeys } from '../../lib'
 import { formatChannelBalanceSummary } from '../../lib/channel-balance'
+import type { Channel } from '../../types'
 import { ChannelBalanceDetails } from '../channel-balance-details'
 import { useChannels } from '../channels-provider'
 import {
@@ -67,6 +70,7 @@ export function BalanceQueryDialog(props: BalanceQueryDialogProps) {
     useState<CodexUsageDialogData | null>(null)
 
   const isCodex = currentRow?.type === 57
+  const isMultiKey = currentRow?.channel_info.is_multi_key === true
 
   const handleQueryCodexUsage = async () => {
     const row = currentRow
@@ -122,6 +126,12 @@ export function BalanceQueryDialog(props: BalanceQueryDialogProps) {
       } else if (response.success && response.raw_response !== undefined) {
         setRawResponse(response.raw_response)
       } else {
+        if (response.balance_detail !== undefined) {
+          setCurrentRow({
+            ...currentRow,
+            balance_detail: response.balance_detail,
+          })
+        }
         handleServerError(response, t('Failed to query balance'))
       }
     } catch (error: unknown) {
@@ -182,13 +192,20 @@ export function BalanceQueryDialog(props: BalanceQueryDialogProps) {
       }
       contentHeight='auto'
       bodyClassName='space-y-4'
+      contentClassName={cn(isMultiKey && 'sm:max-w-4xl')}
       footer={
         <Button variant='outline' onClick={handleClose} disabled={isQuerying}>
           {t('Close')}
         </Button>
       }
     >
-      <div className='space-y-4 py-4'>
+      <div
+        className={cn(
+          'grid gap-4 py-4',
+          isMultiKey &&
+            'md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)] md:items-start'
+        )}
+      >
         {rawResponse !== null ? (
           <>
             <Alert>
@@ -211,44 +228,120 @@ export function BalanceQueryDialog(props: BalanceQueryDialogProps) {
           </>
         ) : (
           <>
-            {/* Current Balance Display */}
-            <div className='bg-muted/50 rounded-lg border p-4'>
-              <div className='text-muted-foreground mb-2 flex items-center gap-2 text-sm'>
-                <IconBadge tone='success' size='xs'>
-                  <DollarSign />
-                </IconBadge>
-                <span>{t('Current Balance')}</span>
+            <div className='space-y-4'>
+              {/* Current Balance Display */}
+              <div className='bg-muted/50 rounded-lg border p-4'>
+                <div className='text-muted-foreground mb-2 flex items-center gap-2 text-sm'>
+                  <IconBadge tone='success' size='xs'>
+                    <DollarSign />
+                  </IconBadge>
+                  <span>{t('Current Balance')}</span>
+                </div>
+                <div className='text-2xl font-bold'>
+                  {balance !== null
+                    ? formatBalance(balance)
+                    : formatBalance(currentRow.balance)}
+                </div>
+                <ChannelBalanceDetails
+                  result={currentRow.balance_detail}
+                  className='mt-2'
+                />
+                <div className='text-muted-foreground mt-2 text-xs'>
+                  {t('Last updated:')}{' '}
+                  {formatDate(
+                    balanceUpdatedTime ?? currentRow.balance_updated_time
+                  )}
+                </div>
               </div>
-              <div className='text-2xl font-bold'>
-                {balance !== null
-                  ? formatBalance(balance)
-                  : formatBalance(currentRow.balance)}
-              </div>
-              <ChannelBalanceDetails
-                result={currentRow.balance_detail}
-                className='mt-2'
-              />
-              <div className='text-muted-foreground mt-2 text-xs'>
-                {t('Last updated:')}{' '}
-                {formatDate(
-                  balanceUpdatedTime ?? currentRow.balance_updated_time
+
+              {/* Balance Update Button */}
+              <Button
+                className='w-full'
+                onClick={handleQueryBalance}
+                disabled={isQuerying}
+              >
+                {isQuerying && (
+                  <Loader2 className='mr-2 h-4 w-4 animate-spin' />
                 )}
-              </div>
+                {!isQuerying && <RefreshCw className='mr-2 h-4 w-4' />}
+                {isQuerying ? t('Querying...') : t('Update Balance')}
+              </Button>
             </div>
+
+            {isMultiKey ? (
+              <PerKeyBalanceDetails
+                channel={currentRow}
+                locale={toIntlLocale(
+                  i18n.resolvedLanguage || i18n.language
+                )}
+              />
+            ) : null}
           </>
         )}
-
-        {/* Balance Update Button */}
-        <Button
-          className='w-full'
-          onClick={handleQueryBalance}
-          disabled={isQuerying}
-        >
-          {isQuerying && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
-          {!isQuerying && <RefreshCw className='mr-2 h-4 w-4' />}
-          {isQuerying ? t('Querying...') : t('Update Balance')}
-        </Button>
       </div>
     </Dialog>
+  )
+}
+
+function PerKeyBalanceDetails(props: {
+  channel: Channel
+  locale: Intl.LocalesArgument
+}) {
+  const { t } = useTranslation()
+  const keyBalances = props.channel.balance_detail?.keys
+  const statusList = props.channel.channel_info.multi_key_status_list
+
+  return (
+    <section
+      aria-label={t('Per-key balance')}
+      className='overflow-hidden rounded-lg border'
+    >
+      <div className='bg-muted/40 flex items-center justify-between border-b px-4 py-2.5'>
+        <h3 className='text-sm font-semibold'>{t('Per-key balance')}</h3>
+      </div>
+      <div className='divide-y'>
+        {Array.from(
+          { length: props.channel.channel_info.multi_key_size },
+          (_, index) => {
+            const result = keyBalances?.[String(index)]
+            const status = statusList?.[String(index)]
+            const enabled = status == null || status === 1
+            return (
+              <div
+                key={index}
+                className='grid grid-cols-[4rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-2.5 text-sm'
+              >
+                <span className='text-muted-foreground font-mono'>
+                  #{index + 1}
+                </span>
+                <div className='flex min-w-0 items-center justify-between gap-3'>
+                  <StatusBadge
+                    label={enabled ? t('Enabled') : t('Disabled')}
+                    variant={enabled ? 'success' : 'neutral'}
+                    size='sm'
+                    copyable={false}
+                  />
+                  <span className='truncate font-mono font-semibold tabular-nums'>
+                    {result
+                      ? formatChannelBalanceSummary(result, Number.NaN, {
+                          digitsLarge: 2,
+                          digitsSmall: 4,
+                          abbreviate: false,
+                          locale: props.locale,
+                        })
+                      : '-'}
+                  </span>
+                </div>
+                {result?.error ? (
+                  <p className='text-destructive col-span-2 wrap-anywhere text-xs'>
+                    {result.error}
+                  </p>
+                ) : null}
+              </div>
+            )
+          }
+        )}
+      </div>
+    </section>
   )
 }

@@ -207,7 +207,9 @@ test('after a key is deleted, Escape closes Manage Keys and not the dialog that 
   expect(screen.getByRole('dialog', { name: 'Edit Channel' })).toBeVisible()
 })
 
-test('a plugin channel shows each key its own balance', async () => {
+test.each([61, 60])(
+  'a multi-key channel type %s shows each key its own balance',
+  async (type) => {
   vi.spyOn(api, 'post').mockResolvedValue(
     keyStatusResponse([
       { index: 0, status: 1 },
@@ -217,6 +219,7 @@ test('a plugin channel shows each key its own balance', async () => {
   )
   const channel = channelSchema.parse({
     ...multiKeyChannel,
+    type,
     channel_info: { ...multiKeyChannel.channel_info, multi_key_size: 3 },
     balance_detail: {
       amount: null,
@@ -259,4 +262,5 @@ test('a plugin channel shows each key its own balance', async () => {
   expect(within(third).getAllByRole('cell')[balanceColumn]).toHaveTextContent(
     /^-$/
   )
-})
+  }
+)
