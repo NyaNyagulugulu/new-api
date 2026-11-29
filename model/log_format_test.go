@@ -145,6 +145,16 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 							}),
 						},
 						{
+							Type:      LogTypeTopup,
+							CreatedAt: 100,
+							Content:   "使用在线充值成功，充值金额: $2.000000 额度，支付金额：2.000000",
+						},
+						{
+							Type:      LogTypeTopup,
+							CreatedAt: 100,
+							Content:   "Increased user quota by 5000000",
+						},
+						{
 							Type:                  LogTypeConsume,
 							ChannelId:             5,
 							UpstreamRequestId:     "upstream-request",
@@ -189,12 +199,12 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					assert.Equal(t, int64(1), updated)
 
 					var first Log
-					require.NoError(t, db.First(&first, logs[2].Id).Error)
+					require.NoError(t, db.Where("upstream_request_id = ?", "upstream-request").First(&first).Error)
 					assert.Equal(t, UpstreamBillingStatusSynced, first.UpstreamBillingStatus)
 					assert.InDelta(t, 0.4, first.UpstreamCostUSD, 1e-12)
 
 					var second Log
-					require.NoError(t, db.First(&second, logs[3].Id).Error)
+					require.NoError(t, db.Where("upstream_request_id = ?", "already-synced").First(&second).Error)
 					assert.InDelta(t, 0.25, second.UpstreamCostUSD, 1e-12)
 
 					expired, err := ExpirePendingUpstreamBilling(100)
@@ -203,11 +213,11 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 
 					summary, err := GetProfitSummary(0, 0)
 					require.NoError(t, err)
-					assert.Equal(t, int64(1000000), summary.IncomeQuota)
-					assert.InDelta(t, 2, summary.IncomeUSD, 1e-12)
+					assert.Equal(t, int64(2000000), summary.IncomeQuota)
+					assert.InDelta(t, 4, summary.IncomeUSD, 1e-12)
 					assert.InDelta(t, 0.65, summary.ExpenseUSD, 1e-12)
-					assert.InDelta(t, 1.35, summary.NetUSD, 1e-12)
-					assert.Equal(t, int64(2), summary.IncomeCount)
+					assert.InDelta(t, 3.35, summary.NetUSD, 1e-12)
+					assert.Equal(t, int64(3), summary.IncomeCount)
 					assert.Equal(t, int64(3), summary.TotalConsumeCount)
 					assert.Equal(t, int64(2), summary.PricedConsumeCount)
 					assert.Zero(t, summary.PendingConsumeCount)

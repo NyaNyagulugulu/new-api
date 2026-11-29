@@ -248,6 +248,26 @@ func legacyTopupQuota(log *Log) int64 {
 			}
 		}
 	}
+	content := strings.TrimSpace(log.Content)
+	if content != "" {
+		var text string
+		if common.UnmarshalJsonStr(content, &text) == nil {
+			content = text
+		}
+		for _, marker := range []string{"充值金额:", "充值金额：", "amount added:"} {
+			index := strings.Index(content, marker)
+			if index < 0 {
+				continue
+			}
+			value := content[index+len(marker):]
+			if end := strings.IndexAny(value, "，,;；"); end >= 0 {
+				value = value[:end]
+			}
+			if quota := formattedQuotaValue(value); quota > 0 {
+				return quota
+			}
+		}
+	}
 	return 0
 }
 
