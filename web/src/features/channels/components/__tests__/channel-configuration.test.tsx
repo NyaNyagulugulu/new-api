@@ -1806,6 +1806,35 @@ test('an Ollama channel marks a saved OpenAI-compatible chat setting in Request 
   })
 })
 
+test('a non-New API channel exposes and saves a custom profit rate', async () => {
+  editingChannel = {
+    ...editingChannel,
+    type: CHANNEL_TYPE_OLLAMA,
+    settings: '{}',
+  }
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = userEvent.setup()
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+
+  const otherTab = screen.getByRole('tab', { name: /Other Settings/ })
+  expect(otherTab).not.toHaveAccessibleName(/Configured/)
+  await user.click(otherTab)
+  const profitRate = screen.getByRole('spinbutton', {
+    name: 'Profit rate (%)',
+  })
+  expect(profitRate).toHaveValue(100)
+
+  fireEvent.change(profitRate, { target: { value: '35' } })
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+  await waitFor(() => expect(put).toHaveBeenCalled())
+
+  const payload = put.mock.calls[0]?.[1] as { settings: string }
+  expect(JSON.parse(payload.settings)).toMatchObject({ profit_rate: 35 })
+})
+
 test('a saved upstream TLS verification skip marks Other Settings and turning it off saves the setting without it', async () => {
   editingChannel = {
     ...editingChannel,

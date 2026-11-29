@@ -22,6 +22,7 @@ import type { TaskPluginOption } from '../../api'
 import {
   CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_OPENCODE,
+  CHANNEL_TYPE_OLLAMA,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
   CHANNEL_TYPE_OPTIONS,
@@ -102,6 +103,43 @@ describe('New API channel', () => {
     })
 
     expect(result.success).toBe(true)
+  })
+})
+
+describe('channel profit rate', () => {
+  test('defaults non-New API channels to 100% and saves custom rates', () => {
+    const defaultForm = channelFormSchema.parse({
+      ...CHANNEL_FORM_DEFAULT_VALUES,
+      name: 'Local Ollama',
+      type: CHANNEL_TYPE_OLLAMA,
+      base_url: 'http://ollama:11434',
+      key: 'EMPTY',
+      models: 'llama',
+    })
+    const defaultSettings = JSON.parse(
+      transformFormDataToCreatePayload(defaultForm).channel.settings ?? '{}'
+    ) as Record<string, unknown>
+    expect(defaultSettings.profit_rate).toBe(100)
+
+    const customForm = channelFormSchema.parse({
+      ...defaultForm,
+      profit_rate: 62.5,
+    })
+    const customSettings = JSON.parse(
+      transformFormDataToCreatePayload(customForm).channel.settings ?? '{}'
+    ) as Record<string, unknown>
+    expect(customSettings.profit_rate).toBe(62.5)
+  })
+
+  test('does not persist a manual profit rate on New API channels', () => {
+    const form = channelFormSchema.parse({
+      ...newAPIForm('https://new-api.example'),
+      profit_rate: 30,
+    })
+    const settings = JSON.parse(
+      transformFormDataToCreatePayload(form).channel.settings ?? '{}'
+    ) as Record<string, unknown>
+    expect(settings).not.toHaveProperty('profit_rate')
   })
 })
 

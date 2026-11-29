@@ -61,6 +61,9 @@ func GetAllLogs(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if err := model.ApplyConfiguredProfit(logs); err != nil {
+		common.SysError(common.LogText("failed to apply configured channel profit: %s", err.Error()))
+	}
 	if c.GetInt("role") < common.RoleRootUser {
 		model.FormatAdminLogs(logs)
 	} else {

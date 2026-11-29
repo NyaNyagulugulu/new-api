@@ -67,7 +67,10 @@ export function LogProfitDisplay(props: LogProfitDisplayProps) {
     )
   }
 
-  if (props.upstreamBillingStatus !== 'synced') {
+  if (
+    props.upstreamBillingStatus !== 'synced' &&
+    props.upstreamBillingStatus !== 'estimated'
+  ) {
     return null
   }
 
@@ -99,7 +102,11 @@ export function LogProfitDisplay(props: LogProfitDisplayProps) {
       />
       <span
         className='text-muted-foreground text-[10px] leading-none tabular-nums'
-        title={`${t('Upstream cost')}: ${upstreamCost}`}
+        title={`${t(
+          props.upstreamBillingStatus === 'estimated'
+            ? 'Estimated upstream cost'
+            : 'Upstream cost'
+        )}: ${upstreamCost}`}
       >
         {t('Upstream {{amount}}', { amount: upstreamCost })}
       </span>

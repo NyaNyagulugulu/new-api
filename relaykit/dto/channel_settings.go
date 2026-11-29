@@ -150,6 +150,9 @@ type ChannelOtherSettings struct {
 	// PluginConfig is the config a type-61 channel gives its plugin, checked
 	// against the plugin's meta.channelConfig when the channel is saved.
 	PluginConfig json.RawMessage `json:"plugin_config,omitempty"`
+	// ProfitRate is the expected gross profit percentage for channels without
+	// authoritative upstream billing. Nil means 100%.
+	ProfitRate *float64 `json:"profit_rate,omitempty"`
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {
@@ -171,6 +174,27 @@ func (s *ChannelOtherSettings) ValidateToolLossPolicy() error {
 	default:
 		return fmt.Errorf("invalid tool_loss_policy: %s", s.ToolLossPolicy)
 	}
+}
+
+const DefaultChannelProfitRate = 100.0
+
+// GetProfitRate returns the configured gross profit percentage. Non-New API
+// channels default to 100%, meaning their local charge is treated as profit.
+func (s *ChannelOtherSettings) GetProfitRate() float64 {
+	if s == nil || s.ProfitRate == nil {
+		return DefaultChannelProfitRate
+	}
+	return *s.ProfitRate
+}
+
+func (s *ChannelOtherSettings) ValidateProfitRate() error {
+	if s == nil || s.ProfitRate == nil {
+		return nil
+	}
+	if *s.ProfitRate < 0 || *s.ProfitRate > 100 {
+		return fmt.Errorf("invalid profit_rate: %v", *s.ProfitRate)
+	}
+	return nil
 }
 
 const (

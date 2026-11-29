@@ -20,6 +20,7 @@ import type { FieldErrors, FieldPath } from 'react-hook-form'
 
 import type { TaskPluginOption } from '../api'
 import {
+  CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_OLLAMA,
   CHANNEL_TYPE_TASK_PLUGIN,
   CLAUDE_FIELD_PASSTHROUGH_TYPES,
@@ -92,6 +93,7 @@ const CONFIGURATION_BLOCKS = {
       'http_protocol',
       'http2_connection_shards',
       'tls_insecure_skip_verify',
+      'profit_rate',
       'disable_task_polling_sleep',
     ],
   },
@@ -197,6 +199,8 @@ export function getChannelConfigurationState(
       (values.http_protocol && values.http_protocol !== 'auto') ||
       (values.http2_connection_shards ?? 1) > 1 ||
       values.tls_insecure_skip_verify ||
+      (values.type !== CHANNEL_TYPE_NEW_API &&
+        (values.profit_rate ?? 100) !== 100) ||
       values.disable_task_polling_sleep
     ),
     upstreamModelDetection:

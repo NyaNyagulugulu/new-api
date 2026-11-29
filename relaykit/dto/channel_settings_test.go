@@ -736,3 +736,18 @@ func TestChannelOtherSettingsValidateToolLossPolicy(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "tool_loss_policy")
 }
+
+func TestChannelOtherSettingsProfitRate(t *testing.T) {
+	require.Equal(t, 100.0, (*ChannelOtherSettings)(nil).GetProfitRate())
+	require.Equal(t, 100.0, (&ChannelOtherSettings{}).GetProfitRate())
+	require.NoError(t, (&ChannelOtherSettings{}).ValidateProfitRate())
+
+	zero := 0.0
+	partial := 62.5
+	tooHigh := 100.1
+	require.Equal(t, 0.0, (&ChannelOtherSettings{ProfitRate: &zero}).GetProfitRate())
+	require.Equal(t, 62.5, (&ChannelOtherSettings{ProfitRate: &partial}).GetProfitRate())
+	require.NoError(t, (&ChannelOtherSettings{ProfitRate: &zero}).ValidateProfitRate())
+	require.NoError(t, (&ChannelOtherSettings{ProfitRate: &partial}).ValidateProfitRate())
+	require.Error(t, (&ChannelOtherSettings{ProfitRate: &tooHigh}).ValidateProfitRate())
+}

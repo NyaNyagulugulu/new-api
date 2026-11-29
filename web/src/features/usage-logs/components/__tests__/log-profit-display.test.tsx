@@ -81,6 +81,23 @@ describe('log profit display', () => {
     expect(screen.getByText('Syncing upstream cost')).toBeVisible()
   })
 
+  test('shows configured profit for channels with estimated upstream cost', () => {
+    render(
+      <LogProfitDisplay
+        quota={250000}
+        upstreamCostCNY={0.4}
+        upstreamBillingStatus='estimated'
+        other={null}
+      />
+    )
+
+    expect(screen.getByText('+¥0.1')).toBeVisible()
+    expect(screen.getByText('Upstream ¥0.4')).toHaveAttribute(
+      'title',
+      'Estimated upstream cost: ¥0.4'
+    )
+  })
+
   test('keeps profit and upstream cost in currency when quotas display tokens', () => {
     useSystemConfigStore.getState().setConfig({
       currency: {

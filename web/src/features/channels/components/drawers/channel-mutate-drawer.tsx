@@ -354,6 +354,7 @@ const SENSITIVE_FORM_FIELDS = [
   'allow_speed',
   'claude_beta_query',
   'ollama_openai_chat',
+  'profit_rate',
   'disable_task_polling_sleep',
   'upstream_model_update_check_enabled',
   'upstream_model_update_auto_sync_enabled',
@@ -2153,6 +2154,47 @@ export function ChannelMutateDrawer({
               onCheckedChange={field.onChange}
             />
           </FormControl>
+        </FormItem>
+      )}
+    />
+  )
+
+  const profitRateFields = currentType !== CHANNEL_TYPE_NEW_API && (
+    <FormField
+      control={form.control}
+      name='profit_rate'
+      render={({ field }) => (
+        <FormItem className='flex items-center justify-between gap-4 px-4 py-3'>
+          <div className='min-w-0 space-y-0.5'>
+            <FormLabel>{t('Profit rate (%)')}</FormLabel>
+            <FormDescription>
+              {t(
+                'Expected gross profit percentage for this channel. 100% means no upstream cost.'
+              )}
+            </FormDescription>
+          </div>
+          <div className='flex shrink-0 items-center gap-1.5'>
+            <FormControl>
+              <Input
+                type='number'
+                min={0}
+                max={100}
+                step={0.1}
+                value={field.value ?? 100}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => {
+                  const value = event.target.valueAsNumber
+                  field.onChange(
+                    Number.isFinite(value)
+                      ? Math.min(100, Math.max(0, value))
+                      : 100
+                  )
+                }}
+                className='w-24 text-right tabular-nums'
+              />
+            </FormControl>
+            <span className='text-muted-foreground text-xs'>%</span>
+          </div>
         </FormItem>
       )}
     />
@@ -5088,6 +5130,7 @@ export function ChannelMutateDrawer({
                 disabled={sensitiveLocked}
                 className='space-y-4 disabled:opacity-60'
               >
+                {profitRateFields}
                 {taskPollingFields}
                 {proxyFields}
                 {httpProtocolFields}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"gorm.io/gorm"
@@ -18,6 +19,7 @@ const (
 	UpstreamBillingStatusPending     = "pending"
 	UpstreamBillingStatusSynced      = "synced"
 	UpstreamBillingStatusUnavailable = "unavailable"
+	UpstreamBillingStatusEstimated   = "estimated"
 )
 
 type UpstreamBillingChannel struct {
@@ -152,12 +154,151 @@ func MarkNewAPIUpstreamBillingPending(channelID int, since int64) (int64, error)
 	return result.RowsAffected, result.Error
 }
 
-type profitConsumeTotals struct {
-	TotalCount   int64   `gorm:"column:total_count"`
-	PricedCount  int64   `gorm:"column:priced_count"`
-	PendingCount int64   `gorm:"column:pending_count"`
-	ExpenseCNY   float64 `gorm:"column:expense_cny"`
-	LastSyncTime int64   `gorm:"column:last_sync_time"`
+type profitConsumeLog struct {
+	CreatedAt               int64
+	ChannelId               int
+	Quota                   int
+	Other                   string
+	UpstreamCostCNY         float64 `gorm:"column:upstream_cost_cny"`
+	UpstreamBillingStatus   string
+	UpstreamBillingSyncTime int64
+}
+
+type profitChannelSettings struct {
+	ChannelType int
+	ProfitRate  float64
+}
+
+func loadProfitChannelSettings(logs []profitConsumeLog) (map[int]profitChannelSettings, error) {
+	channelIDs := make([]int, 0)
+	seen := make(map[int]struct{})
+	for _, log := range logs {
+		if log.ChannelId <= 0 {
+			continue
+		}
+		if _, ok := seen[log.ChannelId]; ok {
+			continue
+		}
+		seen[log.ChannelId] = struct{}{}
+		channelIDs = append(channelIDs, log.ChannelId)
+	}
+	settings := make(map[int]profitChannelSettings, len(channelIDs))
+	if len(channelIDs) == 0 {
+		return settings, nil
+	}
+	channels, err := GetChannelsByIds(channelIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, channel := range channels {
+		otherSettings := channel.GetOtherSettings()
+		settings[channel.Id] = profitChannelSettings{
+			ChannelType: channel.Type,
+			ProfitRate:  otherSettings.GetProfitRate(),
+		}
+	}
+	return settings, nil
+}
+
+func loadProfitConsumeLogs(startTimestamp int64, endTimestamp int64) ([]profitConsumeLog, map[int]profitChannelSettings, error) {
+	logs := make([]profitConsumeLog, 0)
+	if err := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
+		Select("created_at, channel_id, quota, other, upstream_cost_usd AS upstream_cost_cny, upstream_billing_status, upstream_billing_sync_time").
+		Where("type = ?", LogTypeConsume).
+		Find(&logs).Error; err != nil {
+		return nil, nil, err
+	}
+	settings, err := loadProfitChannelSettings(logs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return logs, settings, nil
+}
+
+func consumeLocalChargeCNY(log *profitConsumeLog) float64 {
+	if log == nil || common.QuotaPerUnit <= 0 {
+		return 0
+	}
+	quota := int64(log.Quota)
+	var other struct {
+		BillingSource        string `json:"billing_source"`
+		SubscriptionConsumed *int64 `json:"subscription_consumed"`
+	}
+	if common.UnmarshalJsonStr(log.Other, &other) == nil &&
+		other.BillingSource == "subscription" &&
+		other.SubscriptionConsumed != nil {
+		quota = *other.SubscriptionConsumed
+	}
+	if quota <= 0 {
+		return 0
+	}
+	return float64(quota) / common.QuotaPerUnit
+}
+
+func consumeCostCNY(log *profitConsumeLog, settings *profitChannelSettings) (float64, bool, bool, int64) {
+	isNewAPI := settings != nil && settings.ChannelType == constant.ChannelTypeNewAPI
+	if isNewAPI || (settings == nil && log.UpstreamBillingStatus != "") {
+		switch log.UpstreamBillingStatus {
+		case UpstreamBillingStatusSynced:
+			return log.UpstreamCostCNY, true, false, log.UpstreamBillingSyncTime
+		case UpstreamBillingStatusPending:
+			return 0, false, true, 0
+		default:
+			return 0, false, false, 0
+		}
+	}
+	profitRate := 100.0
+	if settings != nil {
+		profitRate = min(max(settings.ProfitRate, 0), 100)
+	}
+	return consumeLocalChargeCNY(log) * (1 - profitRate/100), true, false, 0
+}
+
+// ApplyConfiguredProfit attaches estimated upstream cost to non-New API
+// consume logs for the administrator log views.
+func ApplyConfiguredProfit(logs []*Log) error {
+	profitLogs := make([]profitConsumeLog, 0, len(logs))
+	for _, log := range logs {
+		if log == nil || log.Type != LogTypeConsume {
+			continue
+		}
+		profitLogs = append(profitLogs, profitConsumeLog{
+			CreatedAt: log.CreatedAt,
+			ChannelId: log.ChannelId,
+			Quota:     log.Quota,
+			Other:     log.Other,
+		})
+	}
+	settings, err := loadProfitChannelSettings(profitLogs)
+	if err != nil {
+		return err
+	}
+	for _, log := range logs {
+		if log == nil || log.Type != LogTypeConsume {
+			continue
+		}
+		channelSettings, ok := settings[log.ChannelId]
+		if !ok {
+			channelSettings = profitChannelSettings{ProfitRate: 100}
+		}
+		if channelSettings.ChannelType == constant.ChannelTypeNewAPI {
+			continue
+		}
+		cost, priced, _, _ := consumeCostCNY(&profitConsumeLog{
+			ChannelId: log.ChannelId,
+			Quota:     log.Quota,
+			Other:     log.Other,
+		}, &channelSettings)
+		if !priced {
+			continue
+		}
+		log.UpstreamQuota = 0
+		log.UpstreamQuotaPerUnit = 0
+		log.UpstreamCostCNY = cost
+		log.UpstreamBillingStatus = UpstreamBillingStatusEstimated
+		log.UpstreamBillingSyncTime = 0
+	}
+	return nil
 }
 
 func applyProfitTimeRange(query *gorm.DB, startTimestamp int64, endTimestamp int64) *gorm.DB {
@@ -170,8 +311,8 @@ func applyProfitTimeRange(query *gorm.DB, startTimestamp int64, endTimestamp int
 	return query
 }
 
-// GetProfitSummary computes wallet top-up income against the exact upstream
-// charges synchronized for New API channels.
+// GetProfitSummary computes wallet top-up income against synchronized New API
+// charges and the configured profit rate of channels without exact billing.
 func GetProfitSummary(startTimestamp int64, endTimestamp int64) (*ProfitSummary, error) {
 	summary := &ProfitSummary{}
 
@@ -204,28 +345,29 @@ func GetProfitSummary(startTimestamp int64, endTimestamp int64) (*ProfitSummary,
 		}
 	}
 
-	var consume profitConsumeTotals
-	consumeQuery := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
-		Select(`COUNT(*) AS total_count,
-			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN 1 ELSE 0 END), 0) AS priced_count,
-			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN 1 ELSE 0 END), 0) AS pending_count,
-			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN upstream_cost_usd ELSE 0 END), 0) AS expense_cny,
-			COALESCE(MAX(upstream_billing_sync_time), 0) AS last_sync_time`,
-			UpstreamBillingStatusSynced,
-			UpstreamBillingStatusPending,
-			UpstreamBillingStatusSynced,
-		).
-		Where("type = ?", LogTypeConsume)
-	if err := consumeQuery.Scan(&consume).Error; err != nil {
+	consumeLogs, channelSettings, err := loadProfitConsumeLogs(startTimestamp, endTimestamp)
+	if err != nil {
 		return nil, err
 	}
-
-	summary.ExpenseCNY = consume.ExpenseCNY
-	summary.TotalConsumeCount = consume.TotalCount
-	summary.PricedConsumeCount = consume.PricedCount
-	summary.PendingConsumeCount = consume.PendingCount
-	summary.UnpricedConsumeCount = max(consume.TotalCount-consume.PricedCount, 0)
-	summary.LastSyncTime = consume.LastSyncTime
+	for i := range consumeLogs {
+		log := &consumeLogs[i]
+		settings, ok := channelSettings[log.ChannelId]
+		var settingsPointer *profitChannelSettings
+		if ok {
+			settingsPointer = &settings
+		}
+		cost, priced, pending, syncTime := consumeCostCNY(log, settingsPointer)
+		summary.TotalConsumeCount++
+		if priced {
+			summary.PricedConsumeCount++
+			summary.ExpenseCNY += cost
+		}
+		if pending {
+			summary.PendingConsumeCount++
+		}
+		summary.LastSyncTime = max(summary.LastSyncTime, syncTime)
+	}
+	summary.UnpricedConsumeCount = max(summary.TotalConsumeCount-summary.PricedConsumeCount, 0)
 	if common.QuotaPerUnit > 0 {
 		summary.IncomeCNY = float64(summary.IncomeQuota) / float64(common.QuotaPerUnit)
 	}
@@ -301,20 +443,24 @@ func GetProfitTrends(startTimestamp int64, endTimestamp int64, granularity strin
 		}
 	}
 
-	var consumes []struct {
-		CreatedAt       int64
-		UpstreamCostCNY float64 `gorm:"column:upstream_cost_cny"`
-	}
-	if err := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
-		Select("created_at, upstream_cost_usd AS upstream_cost_cny").
-		Where("type = ? AND upstream_billing_status = ?", LogTypeConsume, UpstreamBillingStatusSynced).
-		Find(&consumes).Error; err != nil {
+	consumeLogs, channelSettings, err := loadProfitConsumeLogs(startTimestamp, endTimestamp)
+	if err != nil {
 		return nil, err
 	}
-	for _, consume := range consumes {
-		period := profitTrendPeriod(consume.CreatedAt, granularity)
+	for i := range consumeLogs {
+		log := &consumeLogs[i]
+		settings, ok := channelSettings[log.ChannelId]
+		var settingsPointer *profitChannelSettings
+		if ok {
+			settingsPointer = &settings
+		}
+		cost, priced, _, _ := consumeCostCNY(log, settingsPointer)
+		if !priced {
+			continue
+		}
+		period := profitTrendPeriod(log.CreatedAt, granularity)
 		if point := points[period]; point != nil {
-			point.ExpenseCNY += consume.UpstreamCostCNY
+			point.ExpenseCNY += cost
 		}
 	}
 	for _, point := range ordered {

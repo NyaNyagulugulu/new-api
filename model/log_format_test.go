@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/glebarez/sqlite"
@@ -113,15 +114,19 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					t.Logf("database version: %s", version)
 
 					previousLogDB := LOG_DB
+					previousDB := DB
 					previousQuotaPerUnit := common.QuotaPerUnit
 					previousExchangeRate := operation_setting.USDExchangeRate
 					LOG_DB = db
+					DB = db
 					common.QuotaPerUnit = 500000
 					operation_setting.USDExchangeRate = 7.3
 					t.Cleanup(func() {
 						assert.NoError(t, db.Migrator().DropTable(&Log{}))
+						assert.NoError(t, db.Migrator().DropTable(&Channel{}))
 						assert.NoError(t, sqlDB.Close())
 						LOG_DB = previousLogDB
+						DB = previousDB
 						common.QuotaPerUnit = previousQuotaPerUnit
 						operation_setting.USDExchangeRate = previousExchangeRate
 					})
@@ -131,6 +136,14 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					}
 					require.NoError(t, db.AutoMigrate(&Log{}))
 					require.NoError(t, db.AutoMigrate(&Log{}))
+					require.NoError(t, db.AutoMigrate(&Channel{}))
+					profitRate := 40.0
+					otherSettings, err := common.Marshal(dto.ChannelOtherSettings{ProfitRate: &profitRate})
+					require.NoError(t, err)
+					require.NoError(t, db.Create(&[]Channel{
+						{Id: 5, Name: "upstream", Key: "key-5", Type: 60},
+						{Id: 6, Name: "local", Key: "key-6", Type: 4, OtherSettings: string(otherSettings)},
+					}).Error)
 
 					logs := []Log{
 						{Type: LogTypeTopup, Quota: 500000, CreatedAt: 100},
@@ -176,6 +189,12 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 							UpstreamBillingStatus: UpstreamBillingStatusPending,
 							CreatedAt:             50,
 						},
+						{
+							Type:      LogTypeConsume,
+							ChannelId: 6,
+							Quota:     500000,
+							CreatedAt: 100,
+						},
 					}
 					require.NoError(t, db.Create(&logs).Error)
 
@@ -207,6 +226,11 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					require.NoError(t, db.Where("upstream_request_id = ?", "already-synced").First(&second).Error)
 					assert.InDelta(t, 0.25, second.UpstreamCostCNY, 1e-12)
 
+					configuredLog := logs[7]
+					require.NoError(t, ApplyConfiguredProfit([]*Log{&configuredLog}))
+					assert.Equal(t, UpstreamBillingStatusEstimated, configuredLog.UpstreamBillingStatus)
+					assert.InDelta(t, 0.6, configuredLog.UpstreamCostCNY, 1e-12)
+
 					expired, err := ExpirePendingUpstreamBilling(100)
 					require.NoError(t, err)
 					assert.Equal(t, int64(1), expired)
@@ -215,11 +239,11 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					require.NoError(t, err)
 					assert.Equal(t, int64(2000000), summary.IncomeQuota)
 					assert.InDelta(t, 4, summary.IncomeCNY, 1e-12)
-					assert.InDelta(t, 0.65, summary.ExpenseCNY, 1e-12)
-					assert.InDelta(t, 3.35, summary.NetCNY, 1e-12)
+					assert.InDelta(t, 1.25, summary.ExpenseCNY, 1e-12)
+					assert.InDelta(t, 2.75, summary.NetCNY, 1e-12)
 					assert.Equal(t, int64(3), summary.IncomeCount)
-					assert.Equal(t, int64(3), summary.TotalConsumeCount)
-					assert.Equal(t, int64(2), summary.PricedConsumeCount)
+					assert.Equal(t, int64(4), summary.TotalConsumeCount)
+					assert.Equal(t, int64(3), summary.PricedConsumeCount)
 					assert.Zero(t, summary.PendingConsumeCount)
 					assert.Equal(t, int64(1), summary.UnpricedConsumeCount)
 
@@ -227,8 +251,8 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					require.NoError(t, err)
 					require.Len(t, trends.Items, 1)
 					assert.InDelta(t, 4, trends.Items[0].IncomeCNY, 1e-12)
-					assert.InDelta(t, 0.65, trends.Items[0].ExpenseCNY, 1e-12)
-					assert.InDelta(t, 3.35, trends.Items[0].NetCNY, 1e-12)
+					assert.InDelta(t, 1.25, trends.Items[0].ExpenseCNY, 1e-12)
+					assert.InDelta(t, 2.75, trends.Items[0].NetCNY, 1e-12)
 				})
 			}
 		})
