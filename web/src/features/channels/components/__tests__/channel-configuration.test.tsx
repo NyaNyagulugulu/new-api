@@ -1819,9 +1819,6 @@ test('a non-New API channel exposes and saves a custom profit rate', async () =>
   render(<ConfigurationHarness currentRow={editingChannel} />)
   await screen.findByDisplayValue('Existing channel')
 
-  const otherTab = screen.getByRole('tab', { name: /Other Settings/ })
-  expect(otherTab).not.toHaveAccessibleName(/Configured/)
-  await user.click(otherTab)
   const profitRate = screen.getByRole('spinbutton', {
     name: 'Profit rate (%)',
   })

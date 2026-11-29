@@ -5054,6 +5054,7 @@ export function ChannelMutateDrawer({
           <>
             {basicSection}
             {connectionSection}
+            {profitRateFields}
           </>
         }
         models={modelsSection}
@@ -5130,7 +5131,6 @@ export function ChannelMutateDrawer({
                 disabled={sensitiveLocked}
                 className='space-y-4 disabled:opacity-60'
               >
-                {profitRateFields}
                 {taskPollingFields}
                 {proxyFields}
                 {httpProtocolFields}
