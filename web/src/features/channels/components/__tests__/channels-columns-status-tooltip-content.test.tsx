@@ -26,6 +26,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
+import { CHANNEL_TYPE_NEW_API } from '../../constants'
 import { channelSchema, type Channel } from '../../types'
 import { useChannelsColumns } from '../channels-columns'
 import { ChannelsProvider } from '../channels-provider'
@@ -40,6 +41,20 @@ function ExampleAutoDisabledStatusCell(props: { channel: Channel }) {
     .getRowModel()
     .rows[0]?.getAllCells()
     .find((item) => item.column.id === 'status')
+
+  return cell ? flexRender(cell.column.columnDef.cell, cell.getContext()) : null
+}
+
+function ExampleProfitRateCell(props: { channel: Channel }) {
+  const table = useReactTable({
+    data: [props.channel],
+    columns: useChannelsColumns({ enableSelection: false }),
+    getCoreRowModel: getCoreRowModel(),
+  })
+  const cell = table
+    .getRowModel()
+    .rows[0]?.getAllCells()
+    .find((item) => item.column.id === 'profit_rate')
 
   return cell ? flexRender(cell.column.columnDef.cell, cell.getContext()) : null
 }
@@ -75,3 +90,39 @@ test('keeps the long string inside the status tooltip is wrapped when show', asy
     'wrap-anywhere'
   )
 })
+
+test.each([
+  { settings: '{}', type: 1, expected: '100%' },
+  { settings: '{"profit_rate":42.5}', type: 4, expected: '42.5%' },
+  {
+    settings: '{"profit_rate":20}',
+    type: CHANNEL_TYPE_NEW_API,
+    expected: 'Actual cost',
+  },
+])(
+  'shows the configured profit rate for channel type $type',
+  ({ settings, type, expected }) => {
+    const channelItem = channelSchema.parse({
+      id: 2,
+      type,
+      key: 'test-key',
+      name: 'Profit channel',
+      status: 1,
+      created_time: 1,
+      test_time: 0,
+      response_time: 0,
+      balance_updated_time: 0,
+      settings,
+    })
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChannelsProvider>
+          <ExampleProfitRateCell channel={channelItem} />
+        </ChannelsProvider>
+      </QueryClientProvider>
+    )
+
+    expect(screen.getByText(expected)).toBeVisible()
+  }
+)

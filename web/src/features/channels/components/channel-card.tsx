@@ -66,6 +66,7 @@ function ChannelCardComponent({
   const reorderCell = reorderEnabled ? renderCell('reorder') : null
   const selectCell = renderCell('select')
   const typeCell = renderCell('type')
+  const profitRateCell = renderCell('profit_rate')
   const nameCell = renderCell('name')
   const statusCell = renderCell('status')
   const actionsCell = renderCell('actions')
@@ -98,7 +99,10 @@ function ChannelCardComponent({
             {!isTagRow && selectCell && (
               <span className='shrink-0'>{selectCell}</span>
             )}
-            <div className='min-w-0 overflow-hidden'>{typeCell}</div>
+            <div className='flex min-w-0 items-center gap-1.5 overflow-hidden'>
+              <div className='min-w-0 overflow-hidden'>{typeCell}</div>
+              {profitRateCell}
+            </div>
           </div>
           <div className='flex shrink-0 items-center gap-1.5'>
             {showStatusBadge && statusCell}

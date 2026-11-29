@@ -64,6 +64,7 @@ import { getCodexUsage, getCopilotUsage, updateChannelBalance } from '../api'
 import {
   CHANNEL_STATUS_CONFIG,
   CHANNEL_TYPE_GITHUB_COPILOT,
+  CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
@@ -112,6 +113,23 @@ import {
   type CopilotUsageDialogData,
 } from './dialogs/copilot-usage-dialog'
 import { NumericSpinnerInput } from './numeric-spinner-input'
+
+function channelProfitRate(channel: Channel): number | null {
+  if (isTagAggregateRow(channel) || channel.type === CHANNEL_TYPE_NEW_API) {
+    return null
+  }
+  try {
+    const parsed = JSON.parse(channel.settings || '{}') as {
+      profit_rate?: unknown
+    }
+    return typeof parsed.profit_rate === 'number' &&
+      Number.isFinite(parsed.profit_rate)
+      ? parsed.profit_rate
+      : 100
+  } catch {
+    return 100
+  }
+}
 
 function parseIonetMeta(otherInfo: string | null | undefined): null | {
   source?: string
@@ -1043,6 +1061,49 @@ export function useChannelsColumns(
         },
         size: 220,
         enableSorting: false,
+      },
+
+      {
+        id: 'profit_rate',
+        header: t('Profit rate'),
+        accessorFn: (channel) => channelProfitRate(channel),
+        cell: ({ row }) => {
+          if (isTagAggregateRow(row.original)) {
+            return <span className='text-muted-foreground'>-</span>
+          }
+          const rate = channelProfitRate(row.original)
+          if (rate == null) {
+            return (
+              <StatusBadge
+                label={t('Actual cost')}
+                variant='neutral'
+                size='sm'
+                copyable={false}
+                className='-ml-1.5'
+              />
+            )
+          }
+          let variant: StatusBadgeProps['variant'] = 'info'
+          if (rate === 100) {
+            variant = 'success'
+          } else if (rate === 0) {
+            variant = 'danger'
+          }
+          return (
+            <StatusBadge
+              label={`${Number.isInteger(rate) ? rate : rate.toFixed(1)}%`}
+              variant={variant}
+              size='sm'
+              copyable={false}
+              className='-ml-1.5 tabular-nums'
+              title={t(
+                'Expected gross profit rate for this channel. 100% means no upstream cost.'
+              )}
+            />
+          )
+        },
+        size: 130,
+        enableSorting: true,
       },
 
       // Status column
