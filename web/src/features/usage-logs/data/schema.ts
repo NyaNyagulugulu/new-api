@@ -45,6 +45,11 @@ export const usageLogSchema = z.object({
   other: z.string().default(''),
   request_id: z.string().default(''),
   upstream_request_id: z.string().default(''),
+  upstream_quota: z.number().optional(),
+  upstream_quota_per_unit: z.number().optional(),
+  upstream_cost_usd: z.number().optional(),
+  upstream_billing_status: z.string().optional(),
+  upstream_billing_sync_time: z.number().optional(),
 })
 
 export type UsageLog = z.infer<typeof usageLogSchema>

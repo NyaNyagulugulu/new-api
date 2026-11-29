@@ -1,0 +1,311 @@
+package model
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+
+	"gorm.io/gorm"
+)
+
+const (
+	UpstreamBillingStatusPending     = "pending"
+	UpstreamBillingStatusSynced      = "synced"
+	UpstreamBillingStatusUnavailable = "unavailable"
+)
+
+type UpstreamBillingChannel struct {
+	ChannelID       int   `gorm:"column:channel_id"`
+	PendingCount    int64 `gorm:"column:pending_count"`
+	OldestCreatedAt int64 `gorm:"column:oldest_created_at"`
+}
+
+type UpstreamBillingEntry struct {
+	RequestID       string
+	Quota           int64
+	QuotaPerUnit    float64
+	CostUSD         float64
+	BillingSyncTime int64
+}
+
+type ProfitSummary struct {
+	IncomeQuota          int64   `json:"income_quota"`
+	IncomeUSD            float64 `json:"income_usd"`
+	IncomeCount          int64   `json:"income_count"`
+	ExpenseUSD           float64 `json:"expense_usd"`
+	NetUSD               float64 `json:"net_usd"`
+	TotalConsumeCount    int64   `json:"total_consume_count"`
+	PricedConsumeCount   int64   `json:"priced_consume_count"`
+	PendingConsumeCount  int64   `json:"pending_consume_count"`
+	UnpricedConsumeCount int64   `json:"unpriced_consume_count"`
+	LastSyncTime         int64   `json:"last_sync_time"`
+}
+
+// PendingUpstreamBillingChannels returns channels that still have New API
+// consume logs waiting for their upstream request log.
+func PendingUpstreamBillingChannels(since int64, limit int) ([]UpstreamBillingChannel, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows := make([]UpstreamBillingChannel, 0)
+	query := LOG_DB.Model(&Log{}).
+		Select("channel_id, COUNT(*) AS pending_count, MIN(created_at) AS oldest_created_at").
+		Where("type = ? AND upstream_billing_status = ? AND upstream_request_id <> ''",
+			LogTypeConsume, UpstreamBillingStatusPending)
+	if since > 0 {
+		query = query.Where("created_at >= ?", since)
+	}
+	err := query.Group("channel_id").
+		Order("oldest_created_at ASC").
+		Limit(limit).
+		Scan(&rows).Error
+	return rows, err
+}
+
+// ApplyUpstreamBilling records the exact upstream charge for matching consume
+// logs. A request id is unique upstream, so the conditional update is
+// idempotent and never overwrites a completed synchronization.
+func ApplyUpstreamBilling(channelID int, entries []UpstreamBillingEntry) (int64, error) {
+	if channelID <= 0 || len(entries) == 0 {
+		return 0, nil
+	}
+	var updated int64
+	apply := func(tx *gorm.DB) error {
+		for _, entry := range entries {
+			if strings.TrimSpace(entry.RequestID) == "" {
+				continue
+			}
+			if err := validateUpstreamBillingEntry(entry); err != nil {
+				return err
+			}
+			result := tx.Model(&Log{}).
+				Where("channel_id = ? AND type = ? AND upstream_request_id = ? AND upstream_billing_status <> ?",
+					channelID, LogTypeConsume, entry.RequestID, UpstreamBillingStatusSynced).
+				Updates(map[string]any{
+					"upstream_quota":             entry.Quota,
+					"upstream_quota_per_unit":    entry.QuotaPerUnit,
+					"upstream_cost_usd":          entry.CostUSD,
+					"upstream_billing_status":    UpstreamBillingStatusSynced,
+					"upstream_billing_sync_time": entry.BillingSyncTime,
+				})
+			if result.Error != nil {
+				return result.Error
+			}
+			updated += result.RowsAffected
+		}
+		return nil
+	}
+	// ClickHouse does not support transactions. Each request-id update is
+	// independently idempotent, so sequential updates are safe there.
+	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
+		return updated, apply(LOG_DB)
+	}
+	err := LOG_DB.Transaction(apply)
+	return updated, err
+}
+
+// ExpirePendingUpstreamBilling marks requests whose upstream log never became
+// available within the reconciliation lookback as unavailable instead of
+// leaving them in a perpetual syncing state.
+func ExpirePendingUpstreamBilling(before int64) (int64, error) {
+	if before <= 0 {
+		return 0, nil
+	}
+	result := LOG_DB.Model(&Log{}).
+		Where("type = ? AND upstream_billing_status = ? AND created_at < ?",
+			LogTypeConsume, UpstreamBillingStatusPending, before).
+		Update("upstream_billing_status", UpstreamBillingStatusUnavailable)
+	return result.RowsAffected, result.Error
+}
+
+// MarkNewAPIUpstreamBillingPending backfills recent consume logs created before
+// this accounting feature was enabled.
+func MarkNewAPIUpstreamBillingPending(channelID int, since int64) (int64, error) {
+	if channelID <= 0 {
+		return 0, nil
+	}
+	query := LOG_DB.Model(&Log{}).
+		Where("channel_id = ? AND type = ? AND upstream_request_id <> '' AND upstream_billing_status = ''",
+			channelID, LogTypeConsume)
+	if since > 0 {
+		query = query.Where("created_at >= ?", since)
+	}
+	result := query.Update("upstream_billing_status", UpstreamBillingStatusPending)
+	return result.RowsAffected, result.Error
+}
+
+type profitConsumeTotals struct {
+	TotalCount   int64   `gorm:"column:total_count"`
+	PricedCount  int64   `gorm:"column:priced_count"`
+	PendingCount int64   `gorm:"column:pending_count"`
+	ExpenseUSD   float64 `gorm:"column:expense_usd"`
+	LastSyncTime int64   `gorm:"column:last_sync_time"`
+}
+
+func applyProfitTimeRange(query *gorm.DB, startTimestamp int64, endTimestamp int64) *gorm.DB {
+	if startTimestamp > 0 {
+		query = query.Where("created_at >= ?", startTimestamp)
+	}
+	if endTimestamp > 0 {
+		query = query.Where("created_at <= ?", endTimestamp)
+	}
+	return query
+}
+
+// GetProfitSummary computes wallet top-up income against the exact upstream
+// charges synchronized for New API channels.
+func GetProfitSummary(startTimestamp int64, endTimestamp int64) (*ProfitSummary, error) {
+	summary := &ProfitSummary{}
+
+	var topup struct {
+		Quota int64 `gorm:"column:quota"`
+		Count int64 `gorm:"column:count"`
+	}
+	topupQuery := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
+		Select("COALESCE(SUM(quota), 0) AS quota, COUNT(*) AS count").
+		Where("type = ? AND quota > 0", LogTypeTopup)
+	if err := topupQuery.Scan(&topup).Error; err != nil {
+		return nil, err
+	}
+	summary.IncomeQuota = topup.Quota
+	summary.IncomeCount = topup.Count
+
+	// Top-up logs predating the quota field stored the credited amount in their
+	// localized content. Parse only those legacy rows; current rows use Quota.
+	var legacyTopups []Log
+	legacyQuery := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
+		Select("id, content, other").
+		Where("type = ? AND quota <= 0", LogTypeTopup)
+	if err := legacyQuery.Find(&legacyTopups).Error; err != nil {
+		return nil, err
+	}
+	for i := range legacyTopups {
+		if quota := legacyTopupQuota(&legacyTopups[i]); quota > 0 {
+			summary.IncomeQuota += quota
+			summary.IncomeCount++
+		}
+	}
+
+	var consume profitConsumeTotals
+	consumeQuery := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
+		Select(`COUNT(*) AS total_count,
+			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN 1 ELSE 0 END), 0) AS priced_count,
+			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN 1 ELSE 0 END), 0) AS pending_count,
+			COALESCE(SUM(CASE WHEN upstream_billing_status = ? THEN upstream_cost_usd ELSE 0 END), 0) AS expense_usd,
+			COALESCE(MAX(upstream_billing_sync_time), 0) AS last_sync_time`,
+			UpstreamBillingStatusSynced,
+			UpstreamBillingStatusPending,
+			UpstreamBillingStatusSynced,
+		).
+		Where("type = ?", LogTypeConsume)
+	if err := consumeQuery.Scan(&consume).Error; err != nil {
+		return nil, err
+	}
+
+	summary.ExpenseUSD = consume.ExpenseUSD
+	summary.TotalConsumeCount = consume.TotalCount
+	summary.PricedConsumeCount = consume.PricedCount
+	summary.PendingConsumeCount = consume.PendingCount
+	summary.UnpricedConsumeCount = max(consume.TotalCount-consume.PricedCount, 0)
+	summary.LastSyncTime = consume.LastSyncTime
+	if common.QuotaPerUnit > 0 {
+		summary.IncomeUSD = float64(summary.IncomeQuota) / float64(common.QuotaPerUnit)
+	}
+	summary.NetUSD = summary.IncomeUSD - summary.ExpenseUSD
+	return summary, nil
+}
+
+var leadingNumberPattern = regexp.MustCompile(`[-+]?\d[\d,]*\.?\d*`)
+
+func legacyTopupQuota(log *Log) int64 {
+	if log == nil {
+		return 0
+	}
+	var payload struct {
+		ContentParts []struct {
+			Key    string         `json:"key"`
+			Params map[string]any `json:"params"`
+		} `json:"content_parts"`
+	}
+	if common.UnmarshalJsonStr(log.Other, &payload) == nil {
+		for _, part := range payload.ContentParts {
+			if strings.HasPrefix(part.Key, "Subscription purchased") {
+				continue
+			}
+			if !strings.Contains(part.Key, "amount added") &&
+				!strings.HasPrefix(part.Key, "Topped up") {
+				continue
+			}
+			if value, ok := part.Params["quota"]; ok {
+				if quota := topupParamQuota(value); quota > 0 {
+					return quota
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func topupParamQuota(value any) int64 {
+	switch typed := value.(type) {
+	case float64:
+		if typed > 0 && !math.IsNaN(typed) && !math.IsInf(typed, 0) {
+			return int64(common.QuotaRound(typed))
+		}
+	case string:
+		return formattedQuotaValue(typed)
+	}
+	return 0
+}
+
+func formattedQuotaValue(value string) int64 {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return 0
+	}
+	match := leadingNumberPattern.FindString(trimmed)
+	if match == "" {
+		return 0
+	}
+	number, err := strconv.ParseFloat(strings.ReplaceAll(match, ",", ""), 64)
+	if err != nil || number <= 0 || math.IsNaN(number) || math.IsInf(number, 0) {
+		return 0
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "quota point") {
+		return int64(common.QuotaRound(number))
+	}
+	usd := number
+	switch {
+	case strings.Contains(trimmed, "¥"):
+		if operation_setting.USDExchangeRate > 0 {
+			usd = number / operation_setting.USDExchangeRate
+		}
+	case strings.Contains(trimmed, "＄"), strings.Contains(trimmed, "$"):
+		usd = number
+	default:
+		rate := operation_setting.GetGeneralSetting().CustomCurrencyExchangeRate
+		if rate > 0 {
+			usd = number / rate
+		}
+	}
+	return int64(common.QuotaRound(usd * float64(common.QuotaPerUnit)))
+}
+
+func validateUpstreamBillingEntry(entry UpstreamBillingEntry) error {
+	if entry.Quota < 0 {
+		return fmt.Errorf("upstream quota must not be negative")
+	}
+	if entry.QuotaPerUnit <= 0 || math.IsNaN(entry.QuotaPerUnit) || math.IsInf(entry.QuotaPerUnit, 0) {
+		return fmt.Errorf("upstream quota_per_unit must be positive")
+	}
+	if entry.CostUSD < 0 || math.IsNaN(entry.CostUSD) || math.IsInf(entry.CostUSD, 0) {
+		return fmt.Errorf("upstream cost must be finite and non-negative")
+	}
+	return nil
+}

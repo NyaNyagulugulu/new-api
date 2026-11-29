@@ -1,12 +1,19 @@
 package model
 
 import (
+	"os"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 // TestFormatUserLogsStripsQuotaSaturation verifies the admin-only quota
@@ -33,6 +40,225 @@ func TestFormatUserLogsStripsQuotaSaturation(t *testing.T) {
 	require.False(t, hasAdminInfo, "admin_info (and nested quota_saturation) must be stripped for non-admin views")
 	// Non-admin billing fields remain visible.
 	require.Contains(t, parsed, "model_price")
+}
+
+func TestFormatUserLogsStripsUpstreamBilling(t *testing.T) {
+	logs := []*Log{{
+		UpstreamQuota:           200000,
+		UpstreamQuotaPerUnit:    500000,
+		UpstreamCostUSD:         0.4,
+		UpstreamBillingStatus:   UpstreamBillingStatusSynced,
+		UpstreamBillingSyncTime: 123,
+	}}
+
+	formatUserLogs(logs, 0)
+
+	assert.Zero(t, logs[0].UpstreamQuota)
+	assert.Zero(t, logs[0].UpstreamQuotaPerUnit)
+	assert.Zero(t, logs[0].UpstreamCostUSD)
+	assert.Empty(t, logs[0].UpstreamBillingStatus)
+	assert.Zero(t, logs[0].UpstreamBillingSyncTime)
+}
+
+type legacyUpstreamBillingLog struct {
+	Id                int
+	CreatedAt         int64
+	Type              int
+	ChannelId         int
+	UpstreamRequestId string
+	Quota             int
+	Other             string
+}
+
+func (legacyUpstreamBillingLog) TableName() string {
+	return "upstream_billing_matrix_logs"
+}
+
+func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			var driver gorm.Dialector
+			switch dialect {
+			case "sqlite":
+				driver = sqlite.Open(":memory:")
+			case "mysql":
+				dsn := os.Getenv("TEST_MYSQL_DSN")
+				if dsn == "" {
+					t.Skip("TEST_MYSQL_DSN is not configured")
+				}
+				driver = mysql.Open(dsn)
+			case "postgres":
+				dsn := os.Getenv("TEST_POSTGRES_DSN")
+				if dsn == "" {
+					t.Skip("TEST_POSTGRES_DSN is not configured")
+				}
+				driver = postgres.Open(dsn)
+			}
+
+			for _, upgrade := range []bool{false, true} {
+				t.Run(map[bool]string{false: "fresh", true: "upgrade"}[upgrade], func(t *testing.T) {
+					db, err := gorm.Open(driver, &gorm.Config{
+						NamingStrategy: schema.NamingStrategy{TablePrefix: "upstream_billing_matrix_"},
+					})
+					require.NoError(t, err)
+					sqlDB, err := db.DB()
+					require.NoError(t, err)
+					sqlDB.SetMaxOpenConns(1)
+					versionSQL := "SELECT version()"
+					if dialect == "sqlite" {
+						versionSQL = "SELECT sqlite_version()"
+					}
+					var version string
+					require.NoError(t, db.Raw(versionSQL).Scan(&version).Error)
+					t.Logf("database version: %s", version)
+
+					previousLogDB := LOG_DB
+					previousQuotaPerUnit := common.QuotaPerUnit
+					previousExchangeRate := operation_setting.USDExchangeRate
+					LOG_DB = db
+					common.QuotaPerUnit = 500000
+					operation_setting.USDExchangeRate = 7.3
+					t.Cleanup(func() {
+						assert.NoError(t, db.Migrator().DropTable(&Log{}))
+						assert.NoError(t, sqlDB.Close())
+						LOG_DB = previousLogDB
+						common.QuotaPerUnit = previousQuotaPerUnit
+						operation_setting.USDExchangeRate = previousExchangeRate
+					})
+
+					if upgrade {
+						require.NoError(t, db.AutoMigrate(&legacyUpstreamBillingLog{}))
+					}
+					require.NoError(t, db.AutoMigrate(&Log{}))
+					require.NoError(t, db.AutoMigrate(&Log{}))
+
+					logs := []Log{
+						{Type: LogTypeTopup, Quota: 500000, CreatedAt: 100},
+						{
+							Type:      LogTypeTopup,
+							CreatedAt: 100,
+							Other: common.MapToJsonStr(map[string]any{
+								"content_parts": []any{map[string]any{
+									"key":    "Online top-up succeeded, amount added: {{quota}}",
+									"params": map[string]any{"quota": "¥7.300000"},
+								}},
+							}),
+						},
+						{
+							Type:                  LogTypeConsume,
+							ChannelId:             5,
+							UpstreamRequestId:     "upstream-request",
+							UpstreamBillingStatus: UpstreamBillingStatusPending,
+							CreatedAt:             100,
+						},
+						{
+							Type:                  LogTypeConsume,
+							ChannelId:             5,
+							UpstreamRequestId:     "already-synced",
+							UpstreamBillingStatus: UpstreamBillingStatusSynced,
+							UpstreamCostUSD:       0.25,
+							CreatedAt:             100,
+						},
+						{
+							Type:                  LogTypeConsume,
+							ChannelId:             5,
+							UpstreamRequestId:     "expired-request",
+							UpstreamBillingStatus: UpstreamBillingStatusPending,
+							CreatedAt:             50,
+						},
+					}
+					require.NoError(t, db.Create(&logs).Error)
+
+					updated, err := ApplyUpstreamBilling(5, []UpstreamBillingEntry{
+						{
+							RequestID:       "upstream-request",
+							Quota:           200000,
+							QuotaPerUnit:    500000,
+							CostUSD:         0.4,
+							BillingSyncTime: 123,
+						},
+						{
+							RequestID:       "already-synced",
+							Quota:           300000,
+							QuotaPerUnit:    500000,
+							CostUSD:         0.6,
+							BillingSyncTime: 123,
+						},
+					})
+					require.NoError(t, err)
+					assert.Equal(t, int64(1), updated)
+
+					var first Log
+					require.NoError(t, db.First(&first, logs[2].Id).Error)
+					assert.Equal(t, UpstreamBillingStatusSynced, first.UpstreamBillingStatus)
+					assert.InDelta(t, 0.4, first.UpstreamCostUSD, 1e-12)
+
+					var second Log
+					require.NoError(t, db.First(&second, logs[3].Id).Error)
+					assert.InDelta(t, 0.25, second.UpstreamCostUSD, 1e-12)
+
+					expired, err := ExpirePendingUpstreamBilling(100)
+					require.NoError(t, err)
+					assert.Equal(t, int64(1), expired)
+
+					summary, err := GetProfitSummary(0, 0)
+					require.NoError(t, err)
+					assert.Equal(t, int64(1000000), summary.IncomeQuota)
+					assert.InDelta(t, 2, summary.IncomeUSD, 1e-12)
+					assert.InDelta(t, 0.65, summary.ExpenseUSD, 1e-12)
+					assert.InDelta(t, 1.35, summary.NetUSD, 1e-12)
+					assert.Equal(t, int64(2), summary.IncomeCount)
+					assert.Equal(t, int64(3), summary.TotalConsumeCount)
+					assert.Equal(t, int64(2), summary.PricedConsumeCount)
+					assert.Zero(t, summary.PendingConsumeCount)
+					assert.Equal(t, int64(1), summary.UnpricedConsumeCount)
+				})
+			}
+		})
+	}
+}
+
+func TestMarkNewAPIUpstreamBillingPendingBackfillsRecentRequests(t *testing.T) {
+	previousLogDB := LOG_DB
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&Log{}))
+	LOG_DB = db
+	t.Cleanup(func() { LOG_DB = previousLogDB })
+
+	logs := []Log{
+		{Type: LogTypeConsume, ChannelId: 5, UpstreamRequestId: "recent", CreatedAt: 100},
+		{Type: LogTypeConsume, ChannelId: 5, UpstreamRequestId: "old", CreatedAt: 50},
+		{Type: LogTypeConsume, ChannelId: 6, UpstreamRequestId: "other-channel", CreatedAt: 100},
+		{
+			Type:                  LogTypeConsume,
+			ChannelId:             5,
+			UpstreamRequestId:     "already-synced",
+			UpstreamBillingStatus: UpstreamBillingStatusSynced,
+			CreatedAt:             100,
+		},
+	}
+	require.NoError(t, db.Create(&logs).Error)
+
+	updated, err := MarkNewAPIUpstreamBillingPending(5, 100)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), updated)
+
+	var recent Log
+	require.NoError(t, db.First(&recent, logs[0].Id).Error)
+	assert.Equal(t, UpstreamBillingStatusPending, recent.UpstreamBillingStatus)
+
+	var old Log
+	require.NoError(t, db.First(&old, logs[1].Id).Error)
+	assert.Empty(t, old.UpstreamBillingStatus)
+
+	var otherChannel Log
+	require.NoError(t, db.First(&otherChannel, logs[2].Id).Error)
+	assert.Empty(t, otherChannel.UpstreamBillingStatus)
+
+	var synced Log
+	require.NoError(t, db.First(&synced, logs[3].Id).Error)
+	assert.Equal(t, UpstreamBillingStatusSynced, synced.UpstreamBillingStatus)
 }
 
 func TestTaskPluginLogVisibilityIsRoleSeparated(t *testing.T) {

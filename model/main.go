@@ -424,7 +424,29 @@ func migrateClickHouseLogDB() error {
 	if err := LOG_DB.Exec(clickHouseLogCreateTableSQL(ttlDays)).Error; err != nil {
 		return err
 	}
+	if err := migrateClickHouseLogColumns(); err != nil {
+		return err
+	}
 	return syncClickHouseLogTTL(ttlDays)
+}
+
+func migrateClickHouseLogColumns() error {
+	for _, statement := range clickHouseLogColumnStatements() {
+		if err := LOG_DB.Exec(statement).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func clickHouseLogColumnStatements() []string {
+	return []string{
+		"ALTER TABLE logs ADD COLUMN IF NOT EXISTS upstream_quota Int64 DEFAULT 0",
+		"ALTER TABLE logs ADD COLUMN IF NOT EXISTS upstream_quota_per_unit Float64 DEFAULT 0",
+		"ALTER TABLE logs ADD COLUMN IF NOT EXISTS upstream_cost_usd Float64 DEFAULT 0",
+		"ALTER TABLE logs ADD COLUMN IF NOT EXISTS upstream_billing_status String DEFAULT ''",
+		"ALTER TABLE logs ADD COLUMN IF NOT EXISTS upstream_billing_sync_time Int64 DEFAULT 0",
+	}
 }
 
 func clickHouseLogTTLDays() int {
@@ -472,6 +494,11 @@ CREATE TABLE IF NOT EXISTS logs (
 	ip String DEFAULT '',
 	request_id String DEFAULT '',
 	upstream_request_id String DEFAULT '',
+	upstream_quota Int64 DEFAULT 0,
+	upstream_quota_per_unit Float64 DEFAULT 0,
+	upstream_cost_usd Float64 DEFAULT 0,
+	upstream_billing_status String DEFAULT '',
+	upstream_billing_sync_time Int64 DEFAULT 0,
 	other String DEFAULT ''
 )
 ENGINE = MergeTree()

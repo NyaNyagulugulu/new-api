@@ -75,6 +75,7 @@ import {
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
+import { LogProfitDisplay } from '../log-profit-display'
 import { ModelBadge } from '../model-badge'
 import { RequestPluginLogMarker } from '../request-plugin-record'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
@@ -371,13 +372,23 @@ export function useCommonLogsColumns(
               <span className='truncate font-mono text-xs tabular-nums'>
                 {formatTimestampToDate(timestamp)}
               </span>
-              <StatusBadge
-                label={t(config.label)}
-                variant={config.color as StatusBadgeProps['variant']}
-                size='sm'
-                copyable={false}
-                className='-ml-1.5 !text-xs [&_span]:!text-xs'
-              />
+              <div className='flex min-w-0 flex-wrap items-center gap-1'>
+                <StatusBadge
+                  label={t(config.label)}
+                  variant={config.color as StatusBadgeProps['variant']}
+                  size='sm'
+                  copyable={false}
+                  className='-ml-1.5 !text-xs [&_span]:!text-xs'
+                />
+                {isAdmin && log.type === 2 ? (
+                  <LogProfitDisplay
+                    quota={log.quota}
+                    upstreamCostUSD={log.upstream_cost_usd}
+                    upstreamBillingStatus={log.upstream_billing_status}
+                    other={parseLogOther(log.other)}
+                  />
+                ) : null}
+              </div>
             </div>
           )
         },
@@ -387,7 +398,7 @@ export function useCommonLogsColumns(
           return value.includes(String(row.original.type))
         },
         enableHiding: false,
-        size: 180,
+        size: 260,
       },
     ]
 

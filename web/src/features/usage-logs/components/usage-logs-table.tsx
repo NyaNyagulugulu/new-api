@@ -196,6 +196,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
       }
       return undefined
     },
+    refetchInterval: isAdmin ? 30 * 1000 : false,
   })
 
   const logs = data?.items || []
@@ -233,7 +234,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
       compactPagination={isMobile && isCommon}
       columns={columns as ColumnDef<Record<string, unknown>>[]}
       isLoading={isLoadingData}
-      isFetching={isFetching}
+      isFetching={isFetching && !data}
       emptyTitle={t('No Logs Found')}
       emptyDescription={t(
         'No usage logs available. Logs will appear here once API calls are made.'

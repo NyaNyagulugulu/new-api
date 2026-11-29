@@ -165,6 +165,9 @@ func main() {
 	// Plugin credential refresh before expiry, on the master node every minute
 	service.StartPluginCredentialRefreshTask()
 
+	// Reconcile New API upstream charges against local consume logs.
+	service.StartNewAPIUpstreamBillingSync()
+
 	// Subscription quota reset task (daily/weekly/monthly/custom)
 	service.StartSubscriptionQuotaResetTask()
 

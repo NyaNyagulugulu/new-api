@@ -35,6 +35,19 @@ export interface QuotaDataItem {
   quota?: number
 }
 
+export interface ProfitSummary {
+  income_quota: number
+  income_usd: number
+  income_count: number
+  expense_usd: number
+  net_usd: number
+  total_consume_count: number
+  priced_consume_count: number
+  pending_consume_count: number
+  unpriced_consume_count: number
+  last_sync_time: number
+}
+
 export interface FlowQuotaDataItem {
   user_id?: number
   username?: string

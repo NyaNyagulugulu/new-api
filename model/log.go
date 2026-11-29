@@ -76,7 +76,15 @@ type Log struct {
 	Ip                string `json:"ip" gorm:"index;default:''"`
 	RequestId         string `json:"request_id,omitempty" gorm:"type:varchar(64);index:idx_logs_request_id;default:''"`
 	UpstreamRequestId string `json:"upstream_request_id,omitempty" gorm:"type:varchar(128);index:idx_logs_upstream_request_id;default:''"`
-	Other             string `json:"other"`
+	// Upstream billing is administrator-only. User log projections clear these
+	// fields before serialization; the database columns remain available to
+	// aggregate profit without parsing the Other JSON blob.
+	UpstreamQuota           int64   `json:"upstream_quota,omitempty" gorm:"bigint;default:0"`
+	UpstreamQuotaPerUnit    float64 `json:"upstream_quota_per_unit,omitempty" gorm:"default:0"`
+	UpstreamCostUSD         float64 `json:"upstream_cost_usd,omitempty" gorm:"default:0"`
+	UpstreamBillingStatus   string  `json:"upstream_billing_status,omitempty" gorm:"type:varchar(32);default:'';index:idx_logs_upstream_billing_status"`
+	UpstreamBillingSyncTime int64   `json:"upstream_billing_sync_time,omitempty" gorm:"bigint;default:0"`
+	Other                   string  `json:"other"`
 }
 
 // don't use iota, avoid change log type value
@@ -115,9 +123,21 @@ func assignDisplayLogIds(logs []*Log, startIdx int) {
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
 		logs[i].ChannelName = ""
+		clearUpstreamBilling(logs[i])
 		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityUser)
 	}
 	assignDisplayLogIds(logs, startIdx)
+}
+
+func clearUpstreamBilling(log *Log) {
+	if log == nil {
+		return
+	}
+	log.UpstreamQuota = 0
+	log.UpstreamQuotaPerUnit = 0
+	log.UpstreamCostUSD = 0
+	log.UpstreamBillingStatus = ""
+	log.UpstreamBillingSyncTime = 0
 }
 
 // FormatAdminLogs removes root-only diagnostics while retaining operational
@@ -250,7 +270,7 @@ func RecordOperationAuditLog(logUserId, actorRole int, content string, ip string
 	RecordAuditLog(c, AuditLog{UserId: logUserId, Username: username, ActorRole: actorRole, Category: category, Action: action, Content: content, Ip: ip, Status: status, Success: success, Other: other})
 }
 
-func RecordTopupLog(userId int, content *common.Message, callerIp string, paymentMethod string, callbackPaymentMethod string) {
+func RecordTopupLog(userId int, creditedQuota int, content *common.Message, callerIp string, paymentMethod string, callbackPaymentMethod string) {
 	username, _ := GetUsernameById(userId, false)
 	other := NewLogOther()
 	other.MergeAdmin(map[string]any{
@@ -266,6 +286,7 @@ func RecordTopupLog(userId int, content *common.Message, callerIp string, paymen
 		Username:  username,
 		CreatedAt: common.GetTimestamp(),
 		Type:      LogTypeTopup,
+		Quota:     creditedQuota,
 		Content:   other.setContent([]*common.Message{content}),
 		Ip:        callerIp,
 		Other:     other.JSONString(),
@@ -383,7 +404,11 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		}(),
 		RequestId:         requestId,
 		UpstreamRequestId: upstreamRequestId,
-		Other:             otherStr,
+		UpstreamBillingStatus: newAPIUpstreamBillingStatus(
+			c.GetInt("channel_type"),
+			upstreamRequestId,
+		),
+		Other: otherStr,
 	}
 	err := createLog(log)
 	if err != nil {
@@ -412,6 +437,16 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			NodeName:            common.NodeName,
 		})
 	}
+}
+
+func newAPIUpstreamBillingStatus(channelType int, upstreamRequestID string) string {
+	if channelType != constant.ChannelTypeNewAPI {
+		return ""
+	}
+	if upstreamRequestID == "" {
+		return UpstreamBillingStatusUnavailable
+	}
+	return UpstreamBillingStatusPending
 }
 
 type RecordTaskBillingLogParams struct {
@@ -658,6 +693,7 @@ func StreamUserLogs(ctx context.Context, userId int, filter LogFilter, fn func(*
 		count++
 		log.Id = count
 		log.ChannelName = ""
+		clearUpstreamBilling(log)
 		log.Other = formatLogOtherJSON(log.Other, logOtherVisibilityUser)
 		return fn(log)
 	})

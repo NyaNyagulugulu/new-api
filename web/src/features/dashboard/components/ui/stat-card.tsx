@@ -52,6 +52,7 @@ interface StatCardProps {
   action?: ReactNode
   iconTone?: IconBadgeTone
   compactMobile?: boolean
+  valueClassName?: string
 }
 
 const TONE_CLASSES: Record<StatCardTone, string> = {
@@ -273,7 +274,12 @@ export function StatCard(props: StatCardProps) {
   } else {
     valueContent = (
       <div className='flex flex-col gap-1'>
-        <div className='text-foreground font-mono text-base font-semibold tracking-tight break-all tabular-nums sm:text-2xl'>
+        <div
+          className={cn(
+            'text-foreground font-mono text-base font-semibold tracking-tight break-all tabular-nums sm:text-2xl',
+            props.valueClassName
+          )}
+        >
           {props.value}
         </div>
         <p

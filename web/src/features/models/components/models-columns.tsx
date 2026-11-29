@@ -155,7 +155,7 @@ export function useModelsColumns(
           if (!canPrice) {
             return (
               <span className='text-muted-foreground text-xs'>
-                {t('Super admin')}
+                {t('Super Admin')}
               </span>
             )
           }

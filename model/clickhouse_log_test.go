@@ -83,11 +83,22 @@ func TestClickHouseLogCreateTableSQL(t *testing.T) {
 	assert.Contains(t, withoutTTL, "ENGINE = MergeTree()")
 	assert.Contains(t, withoutTTL, "PARTITION BY toYYYYMM(toDateTime(created_at))")
 	assert.Contains(t, withoutTTL, "ORDER BY (created_at, request_id)")
+	assert.Contains(t, withoutTTL, "upstream_quota Int64 DEFAULT 0")
+	assert.Contains(t, withoutTTL, "upstream_cost_usd Float64 DEFAULT 0")
+	assert.Contains(t, withoutTTL, "upstream_billing_status String DEFAULT ''")
 	assert.NotContains(t, withoutTTL, "TTL ")
 
 	withTTL := clickHouseLogCreateTableSQL(30)
 	assert.Contains(t, withTTL, "ORDER BY (created_at, request_id)")
 	assert.Contains(t, withTTL, "TTL toDateTime(created_at) + INTERVAL 30 DAY DELETE")
+}
+
+func TestClickHouseLogColumnMigrations(t *testing.T) {
+	statements := clickHouseLogColumnStatements()
+	assert.Len(t, statements, 5)
+	assert.Contains(t, statements, "ALTER TABLE logs ADD COLUMN IF NOT EXISTS upstream_quota Int64 DEFAULT 0")
+	assert.Contains(t, statements, "ALTER TABLE logs ADD COLUMN IF NOT EXISTS upstream_cost_usd Float64 DEFAULT 0")
+	assert.Contains(t, statements, "ALTER TABLE logs ADD COLUMN IF NOT EXISTS upstream_billing_status String DEFAULT ''")
 }
 
 func TestClickHouseCreateTableHasTTL(t *testing.T) {

@@ -28,6 +28,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -79,6 +80,24 @@ beforeEach(() => {
         return { data: { success: true, data: ['gpt-4o-mini'] } }
       case '/api/data/self':
         return { data: { success: true, data: [] } }
+      case '/api/data/profit':
+        return {
+          data: {
+            success: true,
+            data: {
+              income_quota: 1000000,
+              income_usd: 2,
+              income_count: 2,
+              expense_usd: 0.65,
+              net_usd: 1.35,
+              total_consume_count: 3,
+              priced_consume_count: 2,
+              pending_consume_count: 0,
+              unpriced_consume_count: 1,
+              last_sync_time: 123,
+            },
+          },
+        }
       default:
         throw new Error(`Unexpected dashboard request: ${url}`)
     }
@@ -115,6 +134,9 @@ describe('overview setup guide', () => {
     expect(
       screen.getAllByRole('heading').map((heading) => heading.textContent)
     ).toEqual(['Overview', 'Usage at a glance'])
+    expect(
+      screen.queryByRole('heading', { name: 'Revenue and upstream cost' })
+    ).not.toBeInTheDocument()
     expect(screen.queryByText('Setup guide complete')).not.toBeInTheDocument()
     expect(screen.queryByText('Setup progress: 3/3')).not.toBeInTheDocument()
     for (const name of ['API Keys', 'Channels', 'Usage Logs', 'Pricing']) {
@@ -237,5 +259,31 @@ describe('overview setup guide', () => {
     expect(
       screen.queryByRole('button', { name: 'Setup guide' })
     ).not.toBeInTheDocument()
+  })
+
+  it('shows the profit summary only to administrators', async () => {
+    useAuthStore.getState().auth.setUser({
+      id: 1,
+      username: 'dashboard-admin',
+      role: ROLE.ADMIN,
+      quota: 1000000,
+      request_count: 1,
+    })
+
+    await renderOverview()
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Revenue and upstream cost',
+      })
+    ).toBeVisible()
+    expect(await screen.findByText('Total income')).toBeVisible()
+    expect(screen.getByText('Upstream expense')).toBeVisible()
+    expect(screen.getByText('Net income')).toBeVisible()
+    expect(
+      await screen.findByText(
+        '1 consumption records are pending or have no synchronized upstream cost.'
+      )
+    ).toBeVisible()
   })
 })
