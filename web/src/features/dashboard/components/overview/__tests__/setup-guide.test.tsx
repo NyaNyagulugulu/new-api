@@ -37,6 +37,10 @@ import { OverviewDashboard } from '../overview-dashboard'
 const storageKey = 'dashboard_overview_setup_guide_expanded'
 let client: QueryClient
 let keyLookupError: Error | null
+let profitRequestParams: Array<{
+  start_timestamp?: number
+  end_timestamp?: number
+}> = []
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -53,7 +57,8 @@ beforeEach(() => {
     defaultOptions: { queries: { retry: false } },
   })
   keyLookupError = null
-  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+  profitRequestParams = []
+  vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
     switch (url) {
       case '/api/token/?p=1&size=10':
         if (keyLookupError) throw keyLookupError
@@ -81,6 +86,12 @@ beforeEach(() => {
       case '/api/data/self':
         return { data: { success: true, data: [] } }
       case '/api/data/profit':
+        profitRequestParams.push(
+          (config?.params ?? {}) as {
+            start_timestamp?: number
+            end_timestamp?: number
+          }
+        )
         return {
           data: {
             success: true,
@@ -285,5 +296,27 @@ describe('overview setup guide', () => {
         '1 consumption records are pending or have no synchronized upstream cost.'
       )
     ).toBeVisible()
+
+    const initialParams = profitRequestParams.at(-1)
+    expect(initialParams?.start_timestamp).toBeTypeOf('number')
+    expect(initialParams?.end_timestamp).toBeTypeOf('number')
+    expect(
+      (initialParams?.end_timestamp ?? 0) -
+        (initialParams?.start_timestamp ?? 0)
+    ).toBeLessThanOrEqual(32 * 24 * 60 * 60)
+
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole('button', {
+        name: /^\d{4}-\d{2}-\d{2} .* ~/,
+      })
+    )
+    await user.click(screen.getByRole('button', { name: 'Today' }))
+    await waitFor(() =>
+      expect(
+        (profitRequestParams.at(-1)?.end_timestamp ?? 0) -
+          (profitRequestParams.at(-1)?.start_timestamp ?? 0)
+      ).toBeLessThanOrEqual(24 * 60 * 60)
+    )
   })
 })

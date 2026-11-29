@@ -7654,6 +7654,7 @@
     "Wallet management and personal preferences.": "ウォレット管理と個人設定。",
     "Wallet pre-consume bypass threshold (USD)": "ウォレットの事前引き落とし省略額（USD）",
     "Wallet quota limit exceeded": "ウォレットのクォータ範囲を超えています",
+    "Wallet top-ups in the selected period": "選択期間のウォレットチャージ",
     "Wallet top-ups minus synchronized upstream deductions, refreshed automatically.": "ウォレットチャージから同期済みの上流控除を差し引いた額を自動更新します。",
     "Warning": "警告",
     "Warning: Base URL should not end with /v1. New API will handle it automatically. This may cause request failures.": "警告: Base URL は /v1 で終わってはいけません。New API が自動的に処理します。これによりリクエストが失敗する可能性があります。",

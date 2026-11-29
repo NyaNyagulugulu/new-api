@@ -7654,6 +7654,7 @@
     "Wallet management and personal preferences.": "Gestion du portefeuille et préférences personnelles.",
     "Wallet pre-consume bypass threshold (USD)": "Seuil sans pré-débit du portefeuille (USD)",
     "Wallet quota limit exceeded": "Limite du quota du portefeuille dépassée",
+    "Wallet top-ups in the selected period": "Recharges du portefeuille sur la période sélectionnée",
     "Wallet top-ups minus synchronized upstream deductions, refreshed automatically.": "Recharges du portefeuille moins les déductions amont synchronisées, actualisées automatiquement.",
     "Warning": "Avertissement",
     "Warning: Base URL should not end with /v1. New API will handle it automatically. This may cause request failures.": "Avertissement : L'URL de base ne doit pas se terminer par /v1. La nouvelle API le gérera automatiquement. Cela peut causer des échecs de requêtes.",

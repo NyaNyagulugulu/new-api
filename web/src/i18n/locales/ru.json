@@ -7654,6 +7654,7 @@
     "Wallet management and personal preferences.": "Управление кошельком и личные предпочтения.",
     "Wallet pre-consume bypass threshold (USD)": "Порог кошелька без предсписания (USD)",
     "Wallet quota limit exceeded": "Превышены границы квоты кошелька",
+    "Wallet top-ups in the selected period": "Пополнения кошелька за выбранный период",
     "Wallet top-ups minus synchronized upstream deductions, refreshed automatically.": "Пополнения кошелька минус синхронизированные списания вышестоящего API, обновляется автоматически.",
     "Warning": "Предупреждение",
     "Warning: Base URL should not end with /v1. New API will handle it automatically. This may cause request failures.": "Предупреждение: базовый URL не должен заканчиваться на /v1. Новый API обработает это автоматически. Это может привести к сбоям запросов.",

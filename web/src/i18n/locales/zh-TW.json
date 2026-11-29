@@ -7654,6 +7654,7 @@
     "Wallet management and personal preferences.": "錢包管理和個人偏好設定。",
     "Wallet pre-consume bypass threshold (USD)": "錢包免預扣門檻（美元）",
     "Wallet quota limit exceeded": "超出錢包額度範圍",
+    "Wallet top-ups in the selected period": "所選時段內的錢包儲值",
     "Wallet top-ups minus synchronized upstream deductions, refreshed automatically.": "錢包儲值減去已同步的上游扣費，並自動重新整理。",
     "Warning": "警告",
     "Warning: Base URL should not end with /v1. New API will handle it automatically. This may cause request failures.": "警告：基礎 URL 不應以 /v1 結尾。New API 將自動處理它。這可能導致請求失敗。",

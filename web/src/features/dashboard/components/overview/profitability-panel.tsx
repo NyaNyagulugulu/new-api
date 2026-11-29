@@ -21,10 +21,12 @@ import {
   TrendingUp,
   type LucideIcon,
 } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { getProfitSummary } from '@/features/dashboard/api'
+import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import dayjs from '@/lib/dayjs'
 import { formatCNYAmount } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
@@ -34,6 +36,39 @@ import { cn } from '@/lib/utils'
 import { StatCard } from '../ui/stat-card'
 
 const PROFIT_REFRESH_INTERVAL = 30 * 1000
+
+function defaultProfitRange(): { start: Date; end: Date } {
+  const now = dayjs()
+  return {
+    start: now.startOf('month').toDate(),
+    end: now.endOf('day').toDate(),
+  }
+}
+
+function normalizeProfitRange(range: {
+  start?: Date
+  end?: Date
+}): { start: Date; end: Date } {
+  if (range.start && range.end) {
+    if (range.start <= range.end) {
+      return { start: range.start, end: range.end }
+    }
+    return { start: range.end, end: range.start }
+  }
+  if (range.start) {
+    return {
+      start: range.start,
+      end: dayjs(range.start).endOf('day').toDate(),
+    }
+  }
+  if (range.end) {
+    return {
+      start: dayjs(range.end).startOf('day').toDate(),
+      end: range.end,
+    }
+  }
+  return defaultProfitRange()
+}
 
 function formatProfitAmount(value: number): string {
   return formatCNYAmount(value, {
@@ -54,10 +89,25 @@ function getNetValueClassName(
 
 export function ProfitabilityPanel() {
   const { t } = useTranslation()
+  const [range, setRange] = useState(defaultProfitRange)
+  const startTimestamp = Math.floor(range.start.getTime() / 1000)
+  const endTimestamp = Math.floor(range.end.getTime() / 1000)
   const query = useQuery({
-    queryKey: ['dashboard', 'overview', 'profit-summary'],
+    queryKey: [
+      'dashboard',
+      'overview',
+      'profit-summary',
+      startTimestamp,
+      endTimestamp,
+    ],
     queryFn: async () =>
-      requireServerSuccess(await getProfitSummary()).data,
+      requireServerSuccess(
+        await getProfitSummary({
+          start_timestamp: startTimestamp,
+          end_timestamp: endTimestamp,
+        })
+      ).data,
+    placeholderData: (previousData) => previousData,
     refetchInterval: PROFIT_REFRESH_INTERVAL,
     staleTime: 15 * 1000,
   })
@@ -89,20 +139,28 @@ export function ProfitabilityPanel() {
             </p>
           </div>
         </div>
-        <div className='text-muted-foreground flex flex-wrap items-center gap-2 text-[11px] tabular-nums'>
-          {data && data.last_sync_time > 0 ? (
-            <span>
-              {t('Last upstream cost sync: {{time}}', {
-                time: dayjs
-                  .unix(data.last_sync_time)
-                  .format('MM-DD HH:mm:ss'),
-              })}
+        <div className='flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:items-end'>
+          <CompactDateTimeRangePicker
+            start={range.start}
+            end={range.end}
+            onChange={(next) => setRange(normalizeProfitRange(next))}
+            className='w-full sm:w-auto sm:min-w-[360px]'
+          />
+          <div className='text-muted-foreground flex flex-wrap items-center gap-2 text-[11px] tabular-nums'>
+            {data && data.last_sync_time > 0 ? (
+              <span>
+                {t('Last upstream cost sync: {{time}}', {
+                  time: dayjs
+                    .unix(data.last_sync_time)
+                    .format('MM-DD HH:mm:ss'),
+                })}
+              </span>
+            ) : null}
+            <span className='flex items-center gap-1.5'>
+              <span className='bg-success size-1.5 rounded-full' />
+              {t('Auto refresh')}
             </span>
-          ) : null}
-          <span className='flex items-center gap-1.5'>
-            <span className='bg-success size-1.5 rounded-full' />
-            {t('Auto refresh')}
-          </span>
+          </div>
         </div>
       </div>
 
@@ -110,7 +168,7 @@ export function ProfitabilityPanel() {
         <ProfitCard
           title={t('Total income')}
           value={data?.income_cny}
-          description={t('All wallet top-ups')}
+          description={t('Wallet top-ups in the selected period')}
           icon={TrendingUp}
           loading={query.isLoading}
           error={query.isError}

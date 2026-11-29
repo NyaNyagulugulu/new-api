@@ -7654,6 +7654,7 @@
     "Wallet management and personal preferences.": "Wallet management and personal preferences.",
     "Wallet pre-consume bypass threshold (USD)": "Wallet pre-consume bypass threshold (USD)",
     "Wallet quota limit exceeded": "Wallet quota limit exceeded",
+    "Wallet top-ups in the selected period": "Wallet top-ups in the selected period",
     "Wallet top-ups minus synchronized upstream deductions, refreshed automatically.": "Wallet top-ups minus synchronized upstream deductions, refreshed automatically.",
     "Warning": "Warning",
     "Warning: Base URL should not end with /v1. New API will handle it automatically. This may cause request failures.": "Warning: Base URL should not end with /v1. New API will handle it automatically. This may cause request failures.",
