@@ -234,6 +234,7 @@ func contentAuditMeaningfulTitle(value string) bool {
 		"the following information describes your current session",
 		"a skill is a reusable set",
 		"browser time zone for this request",
+		"generate a summary of our previous conversation history",
 		"you are an ai agent",
 		"[tool:",
 		"chunk id:",
@@ -250,6 +251,9 @@ func contentAuditMeaningfulTitle(value string) bool {
 		}
 	}
 	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return false
+	}
+	if strings.Contains(lower, "<system_reminder") || strings.Contains(lower, "<system-reminder") {
 		return false
 	}
 	return strings.Count(trimmed, "\"") <= 8

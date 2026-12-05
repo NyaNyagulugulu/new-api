@@ -90,6 +90,7 @@ export function formatContentAuditSize(bytes: number): string {
 export function cleanContentAuditTitle(title: string): string {
   const value = title
     .replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, ' ')
+    .replaceAll(/<system_reminder>[\s\S]*?<\/system_reminder>/gi, ' ')
     .replaceAll(/<[^>]+>/g, ' ')
     .replaceAll(/\s+/g, ' ')
     .trim()
@@ -106,6 +107,9 @@ export function cleanContentAuditTitle(title: string): string {
     ) ||
     lower.startsWith('a skill is a reusable set') ||
     lower.startsWith('browser time zone for this request') ||
+    lower.startsWith(
+      'generate a summary of our previous conversation history'
+    ) ||
     lower.startsWith('you are an ai agent') ||
     lower.startsWith('[tool:') ||
     lower.startsWith('chunk id:') ||
@@ -116,6 +120,8 @@ export function cleanContentAuditTitle(title: string): string {
     lower.startsWith('> task') ||
     lower.startsWith('build successful') ||
     lower.startsWith('output:') ||
+    lower.includes('<system_reminder') ||
+    lower.includes('<system-reminder') ||
     value.startsWith('{') ||
     value.startsWith('[')
   if (isNoise) {
