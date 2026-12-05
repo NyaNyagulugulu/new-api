@@ -953,7 +953,8 @@ func contentAuditNormalizeMessages(messages []model.ContentAuditMessageInput) []
 		if role == "user" {
 			lowerBody := strings.ToLower(body)
 			if strings.HasPrefix(lowerBody, "time sampled while preparing") ||
-				strings.HasPrefix(lowerBody, "<system-reminder") {
+				strings.HasPrefix(lowerBody, "<system-reminder") ||
+				strings.HasPrefix(lowerBody, "generate a summary of our previous conversation history") {
 				continue
 			}
 		}

@@ -488,6 +488,9 @@ func contentAuditConversationFingerprint(record map[string]any) string {
 			if !ok || message.Role != "user" {
 				continue
 			}
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(message.Body)), "generate a summary of our previous conversation history") {
+				return "aux_title_generation"
+			}
 			if contentAuditIsMeaningfulTitleText(message.Body) {
 				firstUser = message.Body
 				break

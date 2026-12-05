@@ -194,6 +194,9 @@ func contentAuditKeywordPattern(query string) (string, error) {
 }
 
 func contentAuditSessionTitle(messages []ContentAuditMessageInput, entry *ContentAuditLog) string {
+	if strings.HasSuffix(entry.SessionId, "_aux_title_generation") {
+		return "Title generation"
+	}
 	for _, message := range messages {
 		if message.Role != "user" || !contentAuditMeaningfulTitle(message.Body) {
 			continue
@@ -416,7 +419,8 @@ func GetContentAuditLogs(filter ContentAuditFilter, startIdx int, limit int) ([]
 }
 
 func GetContentAuditSessions(filter ContentAuditSessionFilter, startIdx int, limit int) ([]*ContentAuditSession, int64, error) {
-	query := DB.Model(&ContentAuditSession{})
+	query := DB.Model(&ContentAuditSession{}).
+		Where("session_id NOT LIKE ?", "%aux_title_generation")
 	if filter.UserId > 0 {
 		query = query.Where("user_id = ?", filter.UserId)
 	}
