@@ -97,7 +97,15 @@ export function cleanContentAuditTitle(title: string): string {
   const isNoise =
     !value ||
     lower.startsWith('background subagent') ||
+    lower.startsWith('agent tasks sent a message') ||
     lower.startsWith('time sampled while preparing') ||
+    lower.startsWith('the working directory changed') ||
+    lower.startsWith('this is an automatically generated checkpoint') ||
+    lower.startsWith(
+      'the following information describes your current session'
+    ) ||
+    lower.startsWith('a skill is a reusable set') ||
+    lower.startsWith('browser time zone for this request') ||
     lower.startsWith('you are an ai agent') ||
     lower.startsWith('[tool:') ||
     lower.startsWith('chunk id:') ||

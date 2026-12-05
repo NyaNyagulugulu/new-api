@@ -445,7 +445,7 @@ func contentAuditSessionIdFromFile(sink *contentAuditSink, contentType string) (
 		return "", false
 	}
 	defer file.Close()
-	buffer := make([]byte, 256<<10)
+	buffer := make([]byte, 4<<20)
 	n, _ := io.ReadFull(file, buffer)
 	if n == 0 {
 		return "", false

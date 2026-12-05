@@ -227,7 +227,13 @@ func contentAuditMeaningfulTitle(value string) bool {
 	for _, prefix := range []string{
 		"<system-reminder",
 		"background subagent",
+		"agent tasks sent a message",
 		"time sampled while preparing",
+		"the working directory changed",
+		"this is an automatically generated checkpoint",
+		"the following information describes your current session",
+		"a skill is a reusable set",
+		"browser time zone for this request",
 		"you are an ai agent",
 		"[tool:",
 		"chunk id:",
