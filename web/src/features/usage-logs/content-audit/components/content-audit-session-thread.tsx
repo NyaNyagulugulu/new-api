@@ -169,6 +169,14 @@ function buildThreadItems(
     if (message.role === 'user') {
       const label = noteLabel(message.text)
       if (label) {
+        const previous = items.at(-1)
+        if (
+          previous?.kind === 'note' &&
+          previous.label === label &&
+          previous.text === message.text
+        ) {
+          continue
+        }
         items.push({
           kind: 'note',
           id: `note-${message.id}`,
@@ -185,10 +193,19 @@ function buildThreadItems(
       message.role === 'developer' ||
       message.role === 'reasoning'
     ) {
+      const label = ROLE_LABELS[message.role] ?? message.role
+      const previous = items.at(-1)
+      if (
+        previous?.kind === 'note' &&
+        previous.label === label &&
+        previous.text === message.text
+      ) {
+        continue
+      }
       items.push({
         kind: 'note',
         id: `note-${message.id}`,
-        label: ROLE_LABELS[message.role] ?? message.role,
+        label,
         text: message.text,
       })
       continue

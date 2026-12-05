@@ -946,6 +946,13 @@ func contentAuditNormalizeMessages(messages []model.ContentAuditMessageInput) []
 		if body == "" && reasoning == "" {
 			continue
 		}
+		if role == "user" {
+			lowerBody := strings.ToLower(body)
+			if strings.HasPrefix(lowerBody, "time sampled while preparing") ||
+				strings.HasPrefix(lowerBody, "<system-reminder") {
+				continue
+			}
+		}
 		name := contentAuditLimitName(message.Name)
 		key := role + "\x00" + name + "\x00" + body + "\x00" + reasoning
 		if _, ok := seen[key]; ok {
