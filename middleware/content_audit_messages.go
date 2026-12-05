@@ -20,13 +20,13 @@ const (
 	contentAuditMessageLimit     = 400
 )
 
-func contentAuditExtractMessages(baseDir string, entry *model.ContentAuditLog) []model.ContentAuditMessageInput {
+func contentAuditExtractMessages(baseDir string, entry *model.ContentAuditLog, includeFirstUser bool) []model.ContentAuditMessageInput {
 	messages := make([]model.ContentAuditMessageInput, 0)
 	if entry.WebSocketFile != "" {
 		messages = append(messages, contentAuditWebSocketMessages(contentAuditMessagePath(baseDir, entry.WebSocketFile))...)
 	} else {
 		if entry.RequestFile != "" {
-			messages = append(messages, contentAuditRequestMessages(entry.Kind, entry.RequestContentType, contentAuditMessagePath(baseDir, entry.RequestFile))...)
+			messages = append(messages, contentAuditRequestMessages(entry.Kind, entry.RequestContentType, contentAuditMessagePath(baseDir, entry.RequestFile), includeFirstUser)...)
 		}
 		if entry.ResponseFile != "" {
 			messages = append(messages, contentAuditResponseMessages(entry.Kind, entry.ResponseContentType, contentAuditMessagePath(baseDir, entry.ResponseFile))...)
@@ -56,7 +56,7 @@ func contentAuditReadMessageFile(path string) []byte {
 	return data
 }
 
-func contentAuditRequestMessages(kind, contentType, path string) []model.ContentAuditMessageInput {
+func contentAuditRequestMessages(kind, contentType, path string, includeFirstUser bool) []model.ContentAuditMessageInput {
 	if mediaType, params, err := mime.ParseMediaType(contentType); err == nil &&
 		mediaType == "multipart/form-data" && params["boundary"] != "" {
 		data := contentAuditReadMessageFile(path)
@@ -86,7 +86,7 @@ func contentAuditRequestMessages(kind, contentType, path string) []model.Content
 			Body: contentAuditLimitText(string(data)),
 		}}
 	}
-	return contentAuditRequestRecord(record, kind)
+	return contentAuditRequestRecord(record, kind, includeFirstUser)
 }
 
 func contentAuditMultipartMessages(data []byte, boundary string) []model.ContentAuditMessageInput {
@@ -118,15 +118,15 @@ func contentAuditMultipartMessages(data []byte, boundary string) []model.Content
 	return messages
 }
 
-func contentAuditRequestRecord(record map[string]any, kind string) []model.ContentAuditMessageInput {
+func contentAuditRequestRecord(record map[string]any, kind string, includeFirstUser bool) []model.ContentAuditMessageInput {
 	if rawMessages, ok := record["messages"].([]any); ok {
-		return contentAuditNewTurn(contentAuditMessagesFromArray(rawMessages, "user"))
+		return contentAuditNewTurn(contentAuditMessagesFromArray(rawMessages, "user"), includeFirstUser)
 	}
 	if input, exists := record["input"]; exists {
-		return contentAuditNewTurn(contentAuditInputMessages(input))
+		return contentAuditNewTurn(contentAuditInputMessages(input), includeFirstUser)
 	}
 	if contents, ok := record["contents"].([]any); ok {
-		return contentAuditNewTurn(contentAuditMessagesFromArray(contents, "user"))
+		return contentAuditNewTurn(contentAuditMessagesFromArray(contents, "user"), includeFirstUser)
 	}
 	messages := make([]model.ContentAuditMessageInput, 0)
 	if instructions, exists := record["instructions"]; exists {
@@ -183,11 +183,14 @@ func contentAuditMessagesFromArray(values []any, fallbackRole string) []model.Co
 		if message, ok := contentAuditMessageFromValue(value, fallbackRole); ok {
 			messages = append(messages, message)
 		}
+		if record, ok := value.(map[string]any); ok {
+			messages = append(messages, contentAuditToolMessagesFromRecord(record)...)
+		}
 	}
 	return messages
 }
 
-func contentAuditNewTurn(messages []model.ContentAuditMessageInput) []model.ContentAuditMessageInput {
+func contentAuditNewTurn(messages []model.ContentAuditMessageInput, includeFirstUser bool) []model.ContentAuditMessageInput {
 	lastUser := -1
 	userCount := 0
 	for index, message := range messages {
@@ -200,7 +203,17 @@ func contentAuditNewTurn(messages []model.ContentAuditMessageInput) []model.Cont
 	if lastUser < 0 || userCount == 1 {
 		return messages
 	}
-	return messages[lastUser:]
+	turn := append([]model.ContentAuditMessageInput(nil), messages[lastUser:]...)
+	if !includeFirstUser {
+		return turn
+	}
+	for index := 0; index < lastUser; index++ {
+		message := messages[index]
+		if message.Role == "user" && contentAuditIsMeaningfulTitleText(message.Body) {
+			return append([]model.ContentAuditMessageInput{message}, turn...)
+		}
+	}
+	return turn
 }
 
 func contentAuditMessageFromValue(value any, fallbackRole string) (model.ContentAuditMessageInput, bool) {
@@ -252,9 +265,6 @@ func contentAuditMessageFromValue(value any, fallbackRole string) (model.Content
 	if reasoning == "" {
 		reasoning = contentAuditString(record["thought"])
 	}
-	if toolCalls, ok := record["tool_calls"].([]any); ok {
-		body = strings.TrimSpace(body + "\n\n" + contentAuditToolCallsText(toolCalls))
-	}
 	if functionRecord, ok := record["function"].(map[string]any); ok {
 		if name == "" {
 			name = contentAuditString(functionRecord["name"])
@@ -293,6 +303,73 @@ func contentAuditMessageFromValue(value any, fallbackRole string) (model.Content
 		Body:      body,
 		Reasoning: reasoning,
 	}, true
+}
+
+func contentAuditToolMessagesFromRecord(record map[string]any) []model.ContentAuditMessageInput {
+	toolCalls, ok := record["tool_calls"].([]any)
+	if !ok {
+		return nil
+	}
+	messages := make([]model.ContentAuditMessageInput, 0, len(toolCalls))
+	for _, item := range toolCalls {
+		tool, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		name := contentAuditString(tool["name"])
+		arguments := contentAuditString(tool["arguments"])
+		if functionRecord, ok := tool["function"].(map[string]any); ok {
+			if name == "" {
+				name = contentAuditString(functionRecord["name"])
+			}
+			if arguments == "" {
+				arguments = contentAuditString(functionRecord["arguments"])
+			}
+		}
+		if name == "" && arguments == "" {
+			continue
+		}
+		messages = append(messages, model.ContentAuditMessageInput{
+			Role: "tool",
+			Name: contentAuditLimitName(name),
+			Body: contentAuditLimitText(arguments),
+		})
+	}
+	return messages
+}
+
+func contentAuditIsMeaningfulTitleText(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	for _, prefix := range []string{
+		"<system-reminder",
+		"background subagent",
+		"time sampled while preparing",
+		"you are an ai agent",
+		"[tool:",
+		"chunk id:",
+		"wall time:",
+		"process exited with code",
+		"exit code:",
+		"original token count",
+		"> task",
+		"build successful",
+		"output:",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			return false
+		}
+	}
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return false
+	}
+	if strings.Count(trimmed, "\"") > 8 {
+		return false
+	}
+	return true
 }
 
 func contentAuditContentText(value any) string {
@@ -382,31 +459,6 @@ func contentAuditFlattenJSONText(value any, depth int) string {
 	default:
 		return fmt.Sprint(content)
 	}
-}
-
-func contentAuditToolCallsText(toolCalls []any) string {
-	parts := make([]string, 0, len(toolCalls))
-	for _, item := range toolCalls {
-		record, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		name := contentAuditString(record["name"])
-		arguments := contentAuditString(record["arguments"])
-		if functionRecord, ok := record["function"].(map[string]any); ok {
-			if name == "" {
-				name = contentAuditString(functionRecord["name"])
-			}
-			if arguments == "" {
-				arguments = contentAuditString(functionRecord["arguments"])
-			}
-		}
-		if name == "" && arguments == "" {
-			continue
-		}
-		parts = append(parts, strings.TrimSpace(fmt.Sprintf("[tool: %s]\n%s", name, arguments)))
-	}
-	return strings.Join(parts, "\n\n")
 }
 
 func contentAuditResponseMessages(kind, contentType, path string) []model.ContentAuditMessageInput {
@@ -713,6 +765,9 @@ func contentAuditResponseRecord(record map[string]any, kind string) []model.Cont
 			if parsed, ok := contentAuditMessageFromValue(message, "assistant"); ok {
 				parsed.Role = "assistant"
 				messages = append(messages, parsed)
+			}
+			if messageRecord, ok := message.(map[string]any); ok {
+				messages = append(messages, contentAuditToolMessagesFromRecord(messageRecord)...)
 			}
 		}
 	}

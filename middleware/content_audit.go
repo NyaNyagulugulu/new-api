@@ -119,16 +119,17 @@ func (w *contentAuditResponseWriter) Unwrap() http.ResponseWriter {
 }
 
 type contentAuditCapture struct {
-	baseDir        string
-	eventId        string
-	rawSessionId   string
-	relativeDir    string
-	eventDir       string
-	createdAt      int64
-	responseMu     sync.Mutex
-	responseSink   *contentAuditSink
-	requestSink    *contentAuditSink
-	responseFailed bool
+	baseDir            string
+	eventId            string
+	rawSessionId       string
+	rawSessionExplicit bool
+	relativeDir        string
+	eventDir           string
+	createdAt          int64
+	responseMu         sync.Mutex
+	responseSink       *contentAuditSink
+	requestSink        *contentAuditSink
+	responseFailed     bool
 
 	websocketMu     sync.Mutex
 	websocketSink   *contentAuditSink
@@ -164,13 +165,15 @@ func beginContentAudit(c *gin.Context) *contentAuditCapture {
 		logger.LogError(c, common.LogText("content audit disabled for request: create event directory: %v", err))
 		return nil
 	}
+	rawSessionId := contentAuditSessionIdFromHeader(c.Request)
 	capture := &contentAuditCapture{
-		baseDir:      baseDir,
-		eventId:      eventId,
-		rawSessionId: contentAuditSessionIdFromHeader(c.Request),
-		relativeDir:  relativeDir,
-		eventDir:     eventDir,
-		createdAt:    createdAt,
+		baseDir:            baseDir,
+		eventId:            eventId,
+		rawSessionId:       rawSessionId,
+		rawSessionExplicit: rawSessionId != "",
+		relativeDir:        relativeDir,
+		eventDir:           eventDir,
+		createdAt:          createdAt,
 	}
 	c.Set(common.ContentAuditContextKey, capture)
 	c.Writer = &contentAuditResponseWriter{ResponseWriter: c.Writer, capture: capture}
@@ -360,15 +363,22 @@ func finishContentAudit(c *gin.Context, capture *contentAuditCapture) {
 		entry.IsStream = true
 	}
 	rawSessionId := capture.rawSessionId
+	rawSessionExplicit := capture.rawSessionExplicit
 	if rawSessionId == "" {
-		rawSessionId = contentAuditSessionIdFromFile(capture.requestSink, entry.RequestContentType)
+		rawSessionId, rawSessionExplicit = contentAuditSessionIdFromFile(capture.requestSink, entry.RequestContentType)
 	}
 	if rawSessionId != "" {
 		entry.SessionId = contentAuditScopeSessionId(c.GetInt("id"), c.GetInt("token_id"), rawSessionId)
 	} else {
 		entry.SessionId = contentAuditFallbackSessionId(c, capture.eventId)
 	}
-	messages := contentAuditExtractMessages(capture.baseDir, entry)
+	includeFirstUser := !rawSessionExplicit
+	if includeFirstUser {
+		if _, err := model.GetContentAuditSessionBySessionId(entry.SessionId); err == nil {
+			includeFirstUser = false
+		}
+	}
+	messages := contentAuditExtractMessages(capture.baseDir, entry, includeFirstUser)
 	if err := model.CreateContentAuditRecord(entry, messages); err != nil {
 		logger.LogError(c, common.LogText("content audit record write failed (event_id=%s): %v", capture.eventId, err))
 		_ = os.RemoveAll(capture.eventDir)
@@ -419,50 +429,85 @@ func (c *contentAuditCapture) captureRequest(ctx *gin.Context) {
 	}
 	c.requestSink = sink
 	if c.rawSessionId == "" {
-		if rawSessionId := contentAuditSessionIdFromFile(sink, ctx.ContentType()); rawSessionId != "" {
+		if rawSessionId, explicit := contentAuditSessionIdFromFile(sink, ctx.ContentType()); rawSessionId != "" {
 			c.rawSessionId = rawSessionId
+			c.rawSessionExplicit = explicit
 		}
 	}
 }
 
-func contentAuditSessionIdFromFile(sink *contentAuditSink, contentType string) string {
+func contentAuditSessionIdFromFile(sink *contentAuditSink, contentType string) (string, bool) {
 	if sink == nil || sink.path == "" || !isTextualContentType(contentType) {
-		return ""
+		return "", false
 	}
 	file, err := os.Open(sink.path)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer file.Close()
-	buffer := make([]byte, 64<<10)
+	buffer := make([]byte, 256<<10)
 	n, _ := io.ReadFull(file, buffer)
 	if n == 0 {
-		return ""
+		return "", false
 	}
 	var payload any
 	if err := common.Unmarshal(buffer[:n], &payload); err != nil {
-		return ""
+		return "", false
 	}
 	record, ok := payload.(map[string]any)
 	if !ok {
-		return ""
+		return "", false
 	}
 	for _, key := range []string{"conversation_id", "session_id", "chat_id", "thread_id"} {
 		if value, ok := record[key].(string); ok {
 			if sessionId := contentAuditSanitizeSessionId(value); sessionId != "" {
-				return sessionId
+				return sessionId, true
 			}
 		}
 	}
 	switch conversation := record["conversation"].(type) {
 	case string:
-		return contentAuditSanitizeSessionId(conversation)
+		return contentAuditSanitizeSessionId(conversation), true
 	case map[string]any:
 		if value, ok := conversation["id"].(string); ok {
-			return contentAuditSanitizeSessionId(value)
+			return contentAuditSanitizeSessionId(value), true
 		}
 	}
-	return ""
+	return contentAuditConversationFingerprint(record), false
+}
+
+func contentAuditConversationFingerprint(record map[string]any) string {
+	firstUser := ""
+	for _, key := range []string{"messages", "input", "contents"} {
+		values, ok := record[key].([]any)
+		if !ok {
+			continue
+		}
+		for _, value := range values {
+			message, ok := contentAuditMessageFromValue(value, "user")
+			if !ok || message.Role != "user" {
+				continue
+			}
+			if contentAuditIsMeaningfulTitleText(message.Body) {
+				firstUser = message.Body
+				break
+			}
+		}
+		if firstUser != "" {
+			break
+		}
+	}
+	if firstUser == "" {
+		if input, ok := record["input"].(string); ok && contentAuditIsMeaningfulTitleText(input) {
+			firstUser = input
+		}
+	}
+	if firstUser == "" {
+		return ""
+	}
+	modelName := contentAuditString(record["model"])
+	sum := sha256.Sum256([]byte(modelName + "\x00" + strings.Join(strings.Fields(firstUser), " ")))
+	return "fp_" + hex.EncodeToString(sum[:8])
 }
 
 func contentAuditFallbackSessionId(c *gin.Context, eventId string) string {

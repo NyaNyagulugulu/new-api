@@ -3,11 +3,13 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -210,4 +212,83 @@ func TestRelayContentAuditRecordsWebSocketFrames(t *testing.T) {
 	assert.Contains(t, string(journal), "client-audio")
 	assert.Contains(t, string(journal), `"direction":"upstream"`)
 	assert.Contains(t, string(journal), "upstream-audio")
+}
+
+func TestContentAuditExtractsToolCallsAsSeparateMessages(t *testing.T) {
+	messages := contentAuditMessagesFromArray([]any{
+		map[string]any{
+			"role":    "assistant",
+			"content": "",
+			"tool_calls": []any{
+				map[string]any{
+					"id":   "call-1",
+					"type": "function",
+					"function": map[string]any{
+						"name":      "pwsh",
+						"arguments": `{"command":"gradlew assembleRelease"}`,
+					},
+				},
+			},
+		},
+	}, "assistant")
+	require.Len(t, messages, 1)
+	assert.Equal(t, "tool", messages[0].Role)
+	assert.Equal(t, "pwsh", messages[0].Name)
+	assert.JSONEq(t, `{"command":"gradlew assembleRelease"}`, messages[0].Body)
+}
+
+func TestContentAuditFingerprintGroupsFullHistoryRequests(t *testing.T) {
+	db, _ := setupContentAuditTest(t)
+	router := gin.New()
+	requestNumber := 0
+	router.Use(func(c *gin.Context) {
+		requestNumber++
+		c.Set(common.RequestIdKey, fmt.Sprintf("fingerprint-request-%d", requestNumber))
+		c.Next()
+	})
+	router.POST("/v1/chat/completions", RouteTag("relay"), func(c *gin.Context) {
+		c.Set("id", 9)
+		c.Set("username", "fingerprint-user")
+		c.Set("token_id", 3)
+		c.Set("token_name", "fingerprint-token")
+		c.JSON(http.StatusOK, gin.H{
+			"choices": []gin.H{{
+				"message": gin.H{"role": "assistant", "content": "done"},
+			}},
+		})
+	})
+	bodies := []string{
+		`{"model":"gpt-audit","messages":[{"role":"system","content":"You are an agent"},{"role":"user","content":"Implement tiled split"},{"role":"user","content":"Background subagent finished"}]}`,
+		`{"model":"gpt-audit","messages":[{"role":"system","content":"You are an agent"},{"role":"user","content":"Implement tiled split"},{"role":"assistant","content":"working"},{"role":"user","content":"Background subagent finished again"}]}`,
+	}
+	for index, body := range bodies {
+		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Oneapi-Request-Id", fmt.Sprintf("fingerprint-request-%d", index+1))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		require.Equal(t, http.StatusOK, response.Code)
+	}
+
+	sessions, total, err := model.GetContentAuditSessions(model.ContentAuditSessionFilter{}, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Len(t, sessions, 1)
+	assert.Equal(t, "Implement tiled split", sessions[0].Title)
+	assert.Equal(t, 2, sessions[0].RequestCount)
+
+	var storedLogs []model.ContentAuditLog
+	require.NoError(t, db.Where("session_id = ?", sessions[0].SessionId).Order("id").Find(&storedLogs).Error)
+	require.Len(t, storedLogs, 2)
+	assert.Equal(t, sessions[0].SessionId, storedLogs[0].SessionId)
+	assert.Equal(t, sessions[0].SessionId, storedLogs[1].SessionId)
+
+	messages, err := model.GetContentAuditMessagesBySessionId(sessions[0].SessionId)
+	require.NoError(t, err)
+	require.NotEmpty(t, messages)
+	assert.Equal(t, "user", messages[0].Role)
+	assert.Equal(t, "Implement tiled split", string(messages[0].Body))
+	for _, message := range messages {
+		assert.False(t, strings.HasPrefix(string(message.Body), "[tool:"))
+	}
 }

@@ -33,6 +33,13 @@ import {
   ReasoningTrigger,
 } from '@/components/ai-elements/reasoning'
 import { Response } from '@/components/ai-elements/response'
+import {
+  Tool,
+  ToolContent,
+  ToolHeader,
+  ToolInput,
+  ToolOutput,
+} from '@/components/ai-elements/tool'
 import { StatusBadge } from '@/components/status-badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -47,6 +54,7 @@ import { cn } from '@/lib/utils'
 
 import { getContentAuditSession, type ContentAuditSessionMessage } from '../api'
 import {
+  cleanContentAuditTitle,
   contentAuditKindLabel,
   contentAuditKindVariant,
 } from '../lib/content-audit'
@@ -58,6 +66,136 @@ const ROLE_LABELS: Record<string, string> = {
   developer: 'Developer',
   tool: 'Tool',
   reasoning: 'Reasoning',
+}
+
+type ThreadItem =
+  | {
+      kind: 'tool'
+      id: string
+      name: string
+      input?: string
+      output?: string
+    }
+  | {
+      kind: 'note'
+      id: string
+      label: string
+      text: string
+    }
+  | {
+      kind: 'message'
+      message: ContentAuditSessionMessage
+    }
+
+const TOOL_CALL_PATTERN = /^\[tool:\s*([^\]\n]+)\]\s*\n?([\s\S]*)$/
+
+function parseToolCall(text: string) {
+  const match = TOOL_CALL_PATTERN.exec(text.trim())
+  if (!match) return null
+  return {
+    name: match[1].trim() || 'tool',
+    input: match[2].trim(),
+  }
+}
+
+function parseToolInput(value: string | undefined): unknown {
+  if (!value) return undefined
+  try {
+    return JSON.parse(value)
+  } catch {
+    return value
+  }
+}
+
+function noteLabel(text: string): string | null {
+  const trimmed = text.trim()
+  const lower = trimmed.toLowerCase()
+  if (lower.startsWith('<system-reminder')) return 'System reminder'
+  if (lower.startsWith('background subagent')) return 'Background event'
+  if (lower.startsWith('time sampled while preparing')) return 'Session context'
+  if (lower.startsWith('you are an ai agent')) return 'System prompt'
+  if (
+    trimmed.startsWith('{') ||
+    trimmed.startsWith('[') ||
+    trimmed.split('"').length > 9
+  ) {
+    return 'Tool result'
+  }
+  return null
+}
+
+function buildThreadItems(
+  messages: ContentAuditSessionMessage[]
+): ThreadItem[] {
+  const items: ThreadItem[] = []
+  for (const message of messages) {
+    if (message.role === 'assistant') {
+      const tool = parseToolCall(message.text)
+      if (tool) {
+        items.push({
+          kind: 'tool',
+          id: `tool-${message.id}`,
+          name: tool.name,
+          input: tool.input,
+        })
+        continue
+      }
+      items.push({ kind: 'message', message })
+      continue
+    }
+    if (message.role === 'tool') {
+      if (message.name) {
+        items.push({
+          kind: 'tool',
+          id: `tool-${message.id}`,
+          name: message.name,
+          input: message.text,
+        })
+        continue
+      }
+      const previous = items.at(-1)
+      if (previous?.kind === 'tool' && !previous.output) {
+        previous.output = message.text
+        continue
+      }
+      items.push({
+        kind: 'tool',
+        id: `tool-${message.id}`,
+        name: 'tool',
+        output: message.text,
+      })
+      continue
+    }
+    if (message.role === 'user') {
+      const label = noteLabel(message.text)
+      if (label) {
+        items.push({
+          kind: 'note',
+          id: `note-${message.id}`,
+          label,
+          text: message.text,
+        })
+        continue
+      }
+      items.push({ kind: 'message', message })
+      continue
+    }
+    if (
+      message.role === 'system' ||
+      message.role === 'developer' ||
+      message.role === 'reasoning'
+    ) {
+      items.push({
+        kind: 'note',
+        id: `note-${message.id}`,
+        label: ROLE_LABELS[message.role] ?? message.role,
+        text: message.text,
+      })
+      continue
+    }
+    items.push({ kind: 'message', message })
+  }
+  return items
 }
 
 export function ContentAuditSessionThread(props: {
@@ -134,7 +272,8 @@ export function ContentAuditSessionThread(props: {
         )}
         <div className='min-w-0 flex-1'>
           <h3 className='truncate text-sm font-semibold'>
-            {session.title || t('Untitled conversation')}
+            {cleanContentAuditTitle(session.title) ||
+              t('Untitled conversation')}
           </h3>
           <div className='text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]'>
             <StatusBadge
@@ -183,14 +322,17 @@ function SessionMessages(props: {
 }) {
   const { t } = useTranslation()
   const [visibleCount, setVisibleCount] = useState(100)
+  const items = useMemo(
+    () => buildThreadItems(props.messages),
+    [props.messages]
+  )
   useEffect(() => {
     if (props.query) {
-      setVisibleCount(props.messages.length)
+      setVisibleCount(items.length)
     }
-  }, [props.messages.length, props.query])
-  const hiddenCount = Math.max(0, props.messages.length - visibleCount)
-  const visibleMessages =
-    hiddenCount > 0 ? props.messages.slice(-visibleCount) : props.messages
+  }, [items.length, props.query])
+  const hiddenCount = Math.max(0, items.length - visibleCount)
+  const visibleItems = hiddenCount > 0 ? items.slice(-visibleCount) : items
 
   return (
     <Conversation className='h-full min-h-0'>
@@ -207,16 +349,79 @@ function SessionMessages(props: {
             </Button>
           </div>
         )}
-        {visibleMessages.map((message) => (
-          <SessionMessage
-            key={message.id}
-            message={message}
-            query={props.query}
-          />
-        ))}
+        {visibleItems.map((item) => {
+          if (item.kind === 'tool') {
+            return <ToolMessage key={item.id} item={item} query={props.query} />
+          }
+          if (item.kind === 'note') {
+            return <NoteMessage key={item.id} item={item} query={props.query} />
+          }
+          return (
+            <SessionMessage
+              key={item.message.id}
+              message={item.message}
+              query={props.query}
+            />
+          )
+        })}
       </ConversationContent>
       <ConversationScrollButton />
     </Conversation>
+  )
+}
+
+function ToolMessage(props: {
+  item: Extract<ThreadItem, { kind: 'tool' }>
+  query?: string
+}) {
+  const { t } = useTranslation()
+  return (
+    <Tool defaultOpen={Boolean(props.query)} className='mb-0'>
+      <ToolHeader
+        title={props.item.name}
+        type={`tool-${props.item.name}`}
+        state={props.item.output ? 'output-available' : 'input-available'}
+      />
+      <ToolContent>
+        {props.item.input && (
+          <ToolInput input={parseToolInput(props.item.input) as never} />
+        )}
+        {props.item.output && (
+          <ToolOutput
+            output={props.item.output}
+            errorText=''
+            className='pt-0'
+          />
+        )}
+        {!props.item.input && !props.item.output && (
+          <p className='text-muted-foreground px-3 pb-3 text-xs'>
+            {t('No tool details were retained.')}
+          </p>
+        )}
+      </ToolContent>
+    </Tool>
+  )
+}
+
+function NoteMessage(props: {
+  item: Extract<ThreadItem, { kind: 'note' }>
+  query?: string
+}) {
+  const { t } = useTranslation()
+  return (
+    <Collapsible className='group bg-muted/20 rounded-lg border'>
+      <CollapsibleTrigger className='flex w-full items-center justify-between gap-3 px-3 py-2 text-left'>
+        <span className='text-muted-foreground text-xs font-medium tracking-wide uppercase'>
+          {t(props.item.label)}
+        </span>
+        <ChevronDown className='text-muted-foreground size-4 transition-transform group-data-[panel-open]:rotate-180' />
+      </CollapsibleTrigger>
+      <CollapsibleContent className='px-3 pb-3'>
+        <div className='text-muted-foreground max-h-64 overflow-auto text-xs break-words whitespace-pre-wrap'>
+          <HighlightedText text={props.item.text} query={props.query} />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 

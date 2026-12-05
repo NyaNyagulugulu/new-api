@@ -28,6 +28,7 @@ import { api } from '@/lib/api'
 
 import type { ContentAuditSession, ContentAuditSessionDetail } from '../api'
 import { ContentAuditViewer } from '../components/content-audit-viewer'
+import { cleanContentAuditTitle } from '../lib/content-audit'
 
 // jsdom lacks the Web Animations API the scroll area waits on.
 const getAnimationsDescriptor = Object.getOwnPropertyDescriptor(
@@ -202,4 +203,57 @@ it('shows the conversation list first on mobile and returns with the back button
   await waitFor(() => {
     expect(screen.queryByText('讨论政治局势')).toBeNull()
   })
+})
+
+it('renders embedded tool calls as compact tool cards', async () => {
+  const toolDetail: ContentAuditSessionDetail = {
+    ...detail,
+    messages: [
+      detail.messages[0],
+      {
+        id: 2,
+        session_id: session.session_id,
+        event_id: 'event-1',
+        user_id: 7,
+        role: 'assistant',
+        text: '[tool: pwsh]\n{"command":"gradlew assembleRelease"}',
+        created_at: 1788600001,
+      },
+      {
+        id: 3,
+        session_id: session.session_id,
+        event_id: 'event-1',
+        user_id: 7,
+        role: 'tool',
+        text: 'BUILD SUCCESSFUL',
+        created_at: 1788600002,
+      },
+      {
+        id: 4,
+        session_id: session.session_id,
+        event_id: 'event-1',
+        user_id: 7,
+        role: 'assistant',
+        text: '构建完成。',
+        created_at: 1788600003,
+      },
+    ],
+  }
+  mockAuditApi([session], toolDetail)
+  await renderViewer()
+
+  expect(await screen.findByText('pwsh')).toBeVisible()
+  expect(screen.queryByText(/^\[tool: pwsh\]/)).toBeNull()
+  expect(await screen.findByText('构建完成。')).toBeVisible()
+})
+
+it('hides noisy background titles instead of showing them as conversation names', () => {
+  expect(
+    cleanContentAuditTitle(
+      'Background subagent tilebroker finished and will do no further work'
+    )
+  ).toBe('')
+  expect(cleanContentAuditTitle('Implement tiled split workflow')).toBe(
+    'Implement tiled split workflow'
+  )
 })

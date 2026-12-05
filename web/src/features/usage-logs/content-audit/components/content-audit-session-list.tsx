@@ -31,7 +31,10 @@ import dayjs from '@/lib/dayjs'
 import { cn } from '@/lib/utils'
 
 import type { ContentAuditSession } from '../api'
-import { contentAuditKindLabel } from '../lib/content-audit'
+import {
+  cleanContentAuditTitle,
+  contentAuditKindLabel,
+} from '../lib/content-audit'
 import { HighlightedText } from './content-audit-highlight'
 
 export function ContentAuditSessionList(props: {
@@ -117,7 +120,8 @@ export function ContentAuditSessionList(props: {
                   <div className='min-w-0 flex-1'>
                     <div className='flex items-center gap-2'>
                       <span className='min-w-0 flex-1 truncate text-sm font-medium'>
-                        {session.title || t('Untitled conversation')}
+                        {cleanContentAuditTitle(session.title) ||
+                          t('Untitled conversation')}
                       </span>
                       <span className='text-muted-foreground shrink-0 text-[11px] tabular-nums'>
                         {dayjs

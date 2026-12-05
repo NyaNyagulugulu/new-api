@@ -195,13 +195,18 @@ func contentAuditKeywordPattern(query string) (string, error) {
 
 func contentAuditSessionTitle(messages []ContentAuditMessageInput, entry *ContentAuditLog) string {
 	for _, message := range messages {
-		if message.Role != "user" {
+		if message.Role != "user" || !contentAuditMeaningfulTitle(message.Body) {
 			continue
 		}
 		title := strings.Join(strings.Fields(message.Body), " ")
-		if title != "" {
-			return contentAuditTruncateRunes(title, 80)
+		return contentAuditTruncateRunes(title, 80)
+	}
+	for _, message := range messages {
+		if message.Role != "assistant" || !contentAuditMeaningfulTitle(message.Body) {
+			continue
 		}
+		title := strings.Join(strings.Fields(message.Body), " ")
+		return contentAuditTruncateRunes(title, 80)
 	}
 	fallback := strings.TrimSpace(entry.Username)
 	if fallback == "" {
@@ -211,6 +216,37 @@ func contentAuditSessionTitle(messages []ContentAuditMessageInput, entry *Conten
 		fallback = entry.Path
 	}
 	return contentAuditTruncateRunes(fallback, 80)
+}
+
+func contentAuditMeaningfulTitle(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	for _, prefix := range []string{
+		"<system-reminder",
+		"background subagent",
+		"time sampled while preparing",
+		"you are an ai agent",
+		"[tool:",
+		"chunk id:",
+		"wall time:",
+		"process exited with code",
+		"exit code:",
+		"original token count",
+		"> task",
+		"build successful",
+		"output:",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			return false
+		}
+	}
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return false
+	}
+	return strings.Count(trimmed, "\"") <= 8
 }
 
 func contentAuditTruncateRunes(value string, limit int) string {

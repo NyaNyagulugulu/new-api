@@ -87,6 +87,35 @@ export function formatContentAuditSize(bytes: number): string {
   return `${value.toFixed(unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`
 }
 
+export function cleanContentAuditTitle(title: string): string {
+  const value = title
+    .replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, ' ')
+    .replaceAll(/<[^>]+>/g, ' ')
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+  const lower = value.toLowerCase()
+  const isNoise =
+    !value ||
+    lower.startsWith('background subagent') ||
+    lower.startsWith('time sampled while preparing') ||
+    lower.startsWith('you are an ai agent') ||
+    lower.startsWith('[tool:') ||
+    lower.startsWith('chunk id:') ||
+    lower.startsWith('wall time:') ||
+    lower.startsWith('process exited with code') ||
+    lower.startsWith('exit code:') ||
+    lower.startsWith('original token count') ||
+    lower.startsWith('> task') ||
+    lower.startsWith('build successful') ||
+    lower.startsWith('output:') ||
+    value.startsWith('{') ||
+    value.startsWith('[')
+  if (isNoise) {
+    return ''
+  }
+  return value.slice(0, 80)
+}
+
 export function normalizeContentType(contentType: string): string {
   return contentType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
 }
