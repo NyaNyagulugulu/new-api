@@ -81,6 +81,102 @@ func GetContentAuditLogs(c *gin.Context) {
 	common.ApiSuccess(c, page)
 }
 
+func GetContentAuditSessions(c *gin.Context) {
+	page := common.GetPageQuery(c)
+	if page.Page < 1 || page.PageSize < 1 || page.Page > 100000000 {
+		common.ApiErrorT(c, "Invalid content audit pagination")
+		return
+	}
+	now := common.GetTimestamp()
+	earliest := now - common.ContentAuditRetentionSeconds()
+	filter := model.ContentAuditSessionFilter{
+		Username:  strings.TrimSpace(c.Query("username")),
+		ModelName: strings.TrimSpace(c.Query("model_name")),
+		Kind:      strings.TrimSpace(c.Query("kind")),
+		Query:     strings.TrimSpace(c.Query("q")),
+	}
+	if raw := strings.TrimSpace(c.Query("user_id")); raw != "" {
+		userId, err := strconv.Atoi(raw)
+		if err != nil || userId < 0 {
+			common.ApiErrorT(c, "Invalid content audit filters")
+			return
+		}
+		filter.UserId = userId
+	}
+	for name, target := range map[string]*int64{"start_timestamp": &filter.StartTimestamp, "end_timestamp": &filter.EndTimestamp} {
+		if raw := c.Query(name); raw != "" {
+			parsed, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || parsed < 0 {
+				common.ApiErrorT(c, "Invalid content audit time range")
+				return
+			}
+			*target = parsed
+		}
+	}
+	if filter.StartTimestamp == 0 || filter.StartTimestamp < earliest {
+		filter.StartTimestamp = earliest
+	}
+	if filter.EndTimestamp == 0 || filter.EndTimestamp > now {
+		filter.EndTimestamp = now
+	}
+	if filter.EndTimestamp < filter.StartTimestamp {
+		common.ApiErrorT(c, "Invalid content audit time range")
+		return
+	}
+	sessions, total, err := model.GetContentAuditSessions(filter, page.GetStartIdx(), page.GetPageSize())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	page.SetItems(sessions)
+	page.SetTotal(int(total))
+	common.ApiSuccess(c, page)
+}
+
+func GetContentAuditSessionDetail(c *gin.Context) {
+	sessionId := c.Param("session_id")
+	if !validContentAuditSessionId(sessionId) {
+		common.ApiErrorT(c, "Invalid content audit record")
+		return
+	}
+	session, err := model.GetContentAuditSessionBySessionId(sessionId)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		common.ApiErrorT(c, "Content audit record not found")
+		return
+	}
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if session.ExpiresAt > 0 && session.ExpiresAt <= common.GetTimestamp() {
+		common.ApiErrorT(c, "Content audit record not found")
+		return
+	}
+	entries, err := model.GetContentAuditLogsBySessionId(sessionId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	messages, err := model.GetContentAuditMessagesBySessionId(sessionId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	recordManageAudit(c, "content_audit.view", map[string]any{
+		"session_id": sessionId,
+		"part":       "session",
+	})
+	common.ApiSuccess(c, struct {
+		*model.ContentAuditSession
+		Entries  []*model.ContentAuditLog     `json:"entries"`
+		Messages []*model.ContentAuditMessage `json:"messages"`
+	}{
+		ContentAuditSession: session,
+		Entries:             entries,
+		Messages:            messages,
+	})
+}
+
 func GetContentAuditLogDetail(c *gin.Context) {
 	eventId := c.Param("event_id")
 	if !validContentAuditEventId(eventId) {
@@ -186,6 +282,23 @@ func validContentAuditEventId(eventId string) bool {
 	}
 	_, err := hex.DecodeString(eventId)
 	return err == nil
+}
+
+func validContentAuditSessionId(sessionId string) bool {
+	if sessionId == "" || len(sessionId) > 128 {
+		return false
+	}
+	for _, char := range sessionId {
+		switch {
+		case char >= 'a' && char <= 'z':
+		case char >= 'A' && char <= 'Z':
+		case char >= '0' && char <= '9':
+		case char == '-', char == '_', char == '.', char == ':':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func contentAuditPart(entry *model.ContentAuditLog, part string) (string, string, int64) {

@@ -69,12 +69,19 @@ function readResponseHeader(
 export async function sendChatCompletion(
   payload: ChatCompletionRequest,
   signal?: AbortSignal,
-  onWebSearch?: (status: WebSearchStatus, sources: WebSearchSource[]) => void
+  onWebSearch?: (status: WebSearchStatus, sources: WebSearchSource[]) => void,
+  sessionId?: string
 ): Promise<ChatCompletionResponse> {
-  const res = await api.post(API_ENDPOINTS.CHAT_COMPLETIONS, payload, {
+  const requestConfig = {
     signal,
     skipErrorHandler: true,
-  } as Record<string, unknown>)
+    ...(sessionId ? { headers: { 'X-Conversation-Id': sessionId } } : {}),
+  } as Record<string, unknown>
+  const res = await api.post(
+    API_ENDPOINTS.CHAT_COMPLETIONS,
+    payload,
+    requestConfig
+  )
   if (onWebSearch) {
     const status = parseWebSearchStatus(
       readResponseHeader(res.headers, WEB_SEARCH_STATUS_HEADER)

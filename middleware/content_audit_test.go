@@ -62,13 +62,14 @@ func TestRelayContentAuditCapturesJSONRequestAndStreamingResponse(t *testing.T) 
 		common.SetContextKey(c, "channel_name", "audit-channel")
 		c.Header("Content-Type", "text/event-stream")
 		c.Status(http.StatusOK)
-		_, _ = c.Writer.WriteString("data: {\"delta\":\"retained answer\"}\n\n")
+		_, _ = c.Writer.WriteString("data: {\"choices\":[{\"delta\":{\"content\":\"retained answer\"}}]}\n\n")
 		_, _ = c.Writer.WriteString("data: [DONE]\n\n")
 	})
 	body := `{"model":"gpt-audit","messages":[{"role":"user","content":"retained prompt"}]}`
 	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(body))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Oneapi-Request-Id", "request-content-audit")
+	request.Header.Set("X-Conversation-Id", "conversation-audit")
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code)
@@ -80,6 +81,7 @@ func TestRelayContentAuditCapturesJSONRequestAndStreamingResponse(t *testing.T) 
 	assert.Equal(t, "gpt-audit", entry.ModelName)
 	assert.Equal(t, "chat", entry.Kind)
 	assert.Equal(t, "request-content-audit", entry.RequestId)
+	assert.Equal(t, "u7_t11_conversation-audit", entry.SessionId)
 	assert.Equal(t, int64(common.ContentAuditRetentionSeconds()), entry.ExpiresAt-entry.CreatedAt)
 	assert.True(t, entry.IsStream)
 	assert.NotEmpty(t, entry.RequestFile)
@@ -94,6 +96,14 @@ func TestRelayContentAuditCapturesJSONRequestAndStreamingResponse(t *testing.T) 
 	require.NoError(t, err)
 	assert.Contains(t, string(responseBody), "retained answer")
 	assert.Contains(t, string(responseBody), "[DONE]")
+
+	messages, err := model.GetContentAuditMessagesBySessionId("u7_t11_conversation-audit")
+	require.NoError(t, err)
+	require.Len(t, messages, 2)
+	assert.Equal(t, "user", messages[0].Role)
+	assert.Contains(t, string(messages[0].Body), "retained prompt")
+	assert.Equal(t, "assistant", messages[1].Role)
+	assert.Contains(t, string(messages[1].Body), "retained answer")
 }
 
 func TestRelayContentAuditExtractsMultipartFieldsAndSkipsEmbeddings(t *testing.T) {
@@ -133,6 +143,13 @@ func TestRelayContentAuditExtractsMultipartFieldsAndSkipsEmbeddings(t *testing.T
 	assert.Contains(t, entry.RequestPreview, "Size: 11")
 	assert.Contains(t, entry.RequestPreview, "SHA-256:")
 
+	messages, err := model.GetContentAuditMessagesBySessionId(entry.SessionId)
+	require.NoError(t, err)
+	require.Len(t, messages, 3)
+	assert.Contains(t, string(messages[0].Body), "whisper-audit")
+	assert.Contains(t, string(messages[1].Body), "retained audio context")
+	assert.Contains(t, string(messages[2].Body), "retained transcript")
+
 	request = httptest.NewRequest(http.MethodPost, "/v1/embeddings", bytes.NewBufferString(`{"input":"vector input"}`))
 	request.Header.Set("Content-Type", "application/json")
 	response = httptest.NewRecorder()
@@ -156,7 +173,7 @@ func TestContentAuditCleanupRemovesExpiredMetadataAndFiles(t *testing.T) {
 		ExpiresAt:    2,
 		ResponseFile: relativeFile,
 	}
-	require.NoError(t, db.Create(&entry).Error)
+	require.NoError(t, model.CreateContentAuditLog(&entry))
 
 	require.NoError(t, service.CleanupExpiredContentAuditLogs(context.Background()))
 	var count int64

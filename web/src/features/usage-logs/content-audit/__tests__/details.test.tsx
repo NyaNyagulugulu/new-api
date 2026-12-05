@@ -35,6 +35,7 @@ import { buildContentAuditConversation } from '../lib/conversation'
 const entry: ContentAuditLog = {
   id: 1,
   event_id: '0123456789abcdef0123456789abcdef',
+  session_id: 'conversation-audit',
   request_id: 'request-1',
   user_id: 7,
   username: 'audit-user',

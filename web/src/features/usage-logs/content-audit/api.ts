@@ -25,6 +25,7 @@ export type ContentAuditPart = 'request' | 'response' | 'websocket'
 export interface ContentAuditLog {
   id: number
   event_id: string
+  session_id: string
   request_id: string
   user_id: number
   username: string
@@ -66,6 +67,44 @@ export interface ContentAuditDetail extends ContentAuditLog {
   websocket_text?: string
 }
 
+export interface ContentAuditSession {
+  session_id: string
+  user_id: number
+  username: string
+  token_id: number
+  token_name: string
+  channel_id: number
+  channel_name: string
+  model_name: string
+  kind: string
+  title: string
+  started_at: number
+  last_activity_at: number
+  expires_at: number
+  request_count: number
+  message_count: number
+  node_name: string
+  match_snippet?: string
+  match_count?: number
+}
+
+export interface ContentAuditSessionMessage {
+  id: number
+  session_id: string
+  event_id: string
+  user_id: number
+  role: string
+  name?: string
+  text: string
+  reasoning?: string
+  created_at: number
+}
+
+export interface ContentAuditSessionDetail extends ContentAuditSession {
+  entries: ContentAuditLog[]
+  messages: ContentAuditSessionMessage[]
+}
+
 export interface ContentAuditFilters {
   p: number
   page_size: number
@@ -78,6 +117,18 @@ export interface ContentAuditFilters {
   model_name?: string
   request_id?: string
   ip?: string
+  q?: string
+}
+
+export interface ContentAuditSessionFilters {
+  p: number
+  page_size: number
+  start_timestamp?: number
+  end_timestamp?: number
+  kind?: string
+  username?: string
+  user_id?: number
+  model_name?: string
   q?: string
 }
 
@@ -106,6 +157,36 @@ export async function getContentAuditLogDetail(
     throw createServerError(
       response.data,
       'Failed to load content audit record'
+    )
+  }
+  return response.data.data
+}
+
+export async function getContentAuditSessions(
+  params: ContentAuditSessionFilters
+): Promise<{ items: ContentAuditSession[]; total: number }> {
+  const response = await api.get<
+    ApiResponse<{ items: ContentAuditSession[]; total: number }>
+  >('/api/content_audit_sessions/', { params })
+  if (!response.data.success || !response.data.data) {
+    throw createServerError(
+      response.data,
+      'Failed to load content audit conversations'
+    )
+  }
+  return response.data.data
+}
+
+export async function getContentAuditSession(
+  sessionId: string
+): Promise<ContentAuditSessionDetail> {
+  const response = await api.get<ApiResponse<ContentAuditSessionDetail>>(
+    `/api/content_audit_sessions/${encodeURIComponent(sessionId)}`
+  )
+  if (!response.data.success || !response.data.data) {
+    throw createServerError(
+      response.data,
+      'Failed to load content audit conversation'
     )
   }
   return response.data.data

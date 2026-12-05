@@ -16,132 +16,47 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { DataTablePage, useDataTable } from '@/components/data-table'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { requireServerSuccess } from '@/lib/server-error-message'
-import { useAuthStore } from '@/stores/auth-store'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 
-import {
-  getContentAuditLogs,
-  type ContentAuditFilters,
-  type ContentAuditLog,
-} from '../api'
-import { useContentAuditColumns } from './content-audit-columns'
-import { ContentAuditFilterBar } from './content-audit-filter-bar'
+import { ContentAuditRecordsView } from './content-audit-records-view'
+import { ContentAuditSessionsView } from './content-audit-sessions-view'
 
-const EMPTY_ENTRIES: ContentAuditLog[] = []
+type ContentAuditView = 'conversations' | 'records'
 
 export function ContentAuditViewer(props: { enabled: boolean }) {
   const { t } = useTranslation()
-  const userId = useAuthStore((state) => state.auth.user?.id)
-  const [filters, setFilters] = useState<ContentAuditFilters>({
-    p: 1,
-    page_size: 20,
-  })
-  const invalidRange =
-    filters.start_timestamp !== undefined &&
-    filters.end_timestamp !== undefined &&
-    filters.start_timestamp > filters.end_timestamp
-  const query = useQuery({
-    queryKey: ['content-audit', userId, filters],
-    queryFn: async () =>
-      requireServerSuccess(await getContentAuditLogs(filters)),
-    enabled: props.enabled && !invalidRange,
-    retry: false,
-  })
-  const columns = useContentAuditColumns()
-  const { table } = useDataTable({
-    columns,
-    data:
-      props.enabled && !query.isError
-        ? (query.data?.items ?? EMPTY_ENTRIES)
-        : EMPTY_ENTRIES,
-    getRowId: (entry) => entry.event_id,
-    totalCount: query.isError ? 0 : (query.data?.total ?? 0),
-    pagination: { pageIndex: filters.p - 1, pageSize: filters.page_size },
-    onPaginationChange: (updater) => {
-      if (query.isFetching || query.isError || invalidRange || !props.enabled) {
-        return
-      }
-      setFilters((previous) => {
-        const current = {
-          pageIndex: previous.p - 1,
-          pageSize: previous.page_size,
-        }
-        const next = typeof updater === 'function' ? updater(current) : updater
-        return {
-          ...previous,
-          p: next.pageSize === previous.page_size ? next.pageIndex + 1 : 1,
-          page_size: next.pageSize,
-        }
-      })
-    },
-    enableRowSelection: false,
-    enableSorting: false,
-    manualFiltering: true,
-    manualPagination: true,
-  })
-  const update = (patch: Partial<ContentAuditFilters>) =>
-    setFilters((previous) => ({ ...previous, ...patch, p: 1 }))
+  const [view, setView] = useState<ContentAuditView>('conversations')
 
   return (
-    <div className='flex h-full min-h-0 flex-col'>
-      <DataTablePage
-        table={table}
-        columns={columns}
-        isLoading={query.isPending && props.enabled && !invalidRange}
-        isFetching={query.isFetching}
-        emptyTitle={
-          query.isError
-            ? t('Failed to load content audit records')
-            : t('No retained content')
-        }
-        paginationInFooter
-        className='h-auto min-h-0 flex-1'
-        applyHeaderSize
-        getColumnClassName={() => 'py-2'}
-        tableClassName='[&_[data-slot=table]]:text-[13px] [&_[data-slot=table]_td]:text-[13px] [&_[data-slot=table]_td_*]:text-[13px] [&_[data-slot=table]_th]:text-[13px] [&_[data-slot=table]_th_*]:text-[13px]'
-        toolbar={
-          <div className='shrink-0 space-y-2'>
-            <ContentAuditFilterBar
-              table={table}
-              filters={filters}
-              onChange={update}
-              isFetching={query.isFetching}
-              onSearch={() => {
-                if (!invalidRange && props.enabled) void query.refetch()
-              }}
-              onReset={() => setFilters({ p: 1, page_size: filters.page_size })}
-            />
-            {invalidRange && (
-              <Alert variant='destructive'>
-                <AlertDescription>
-                  {t('End time must be after start time')}
-                </AlertDescription>
-              </Alert>
-            )}
-            {query.isError && (
-              <Alert variant='destructive'>
-                <AlertDescription className='flex items-center justify-between gap-2'>
-                  <span>{t('Failed to load content audit records')}</span>
-                  <Button
-                    size='sm'
-                    variant='outline'
-                    onClick={() => void query.refetch()}
-                  >
-                    {t('Retry')}
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            )}
-          </div>
-        }
-      />
-    </div>
+    <Tabs
+      value={view}
+      onValueChange={(value) => setView(value as ContentAuditView)}
+      className='flex h-full min-h-0 flex-col gap-2'
+    >
+      <TabsList className='w-fit shrink-0'>
+        <TabsTrigger value='conversations'>{t('Conversations')}</TabsTrigger>
+        <TabsTrigger value='records'>{t('Records')}</TabsTrigger>
+      </TabsList>
+      <TabsContent
+        value='conversations'
+        className={cn('min-h-0 flex-1', view !== 'conversations' && 'hidden')}
+      >
+        <ContentAuditSessionsView
+          enabled={props.enabled && view === 'conversations'}
+        />
+      </TabsContent>
+      <TabsContent
+        value='records'
+        className={cn('min-h-0 flex-1', view !== 'records' && 'hidden')}
+      >
+        <ContentAuditRecordsView
+          enabled={props.enabled && view === 'records'}
+        />
+      </TabsContent>
+    </Tabs>
   )
 }

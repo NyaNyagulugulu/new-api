@@ -213,7 +213,9 @@ func InitDB() (err error) {
 		sqlDB.SetConnMaxLifetime(time.Second * time.Duration(common.GetEnvOrDefault("SQL_MAX_LIFETIME", 60)))
 
 		if !common.IsMasterNode {
-			if DB.Migrator().HasTable(&ContentAuditLog{}) {
+			if DB.Migrator().HasTable(&ContentAuditLog{}) &&
+				DB.Migrator().HasTable(&ContentAuditSession{}) &&
+				DB.Migrator().HasTable(&ContentAuditMessage{}) {
 				MarkContentAuditReady()
 			}
 			// Only the master node migrates. A node that cannot read the deadline
@@ -381,6 +383,8 @@ func migrateDB() error {
 		&AuthzRole{},
 		&UserAccessToken{},
 		&ChatConversation{},
+		&ContentAuditSession{},
+		&ContentAuditMessage{},
 		&UserPersona{},
 		&UserMemory{},
 	)

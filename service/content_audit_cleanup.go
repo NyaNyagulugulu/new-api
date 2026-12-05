@@ -40,9 +40,10 @@ func cleanupContentAuditLogs() {
 	}
 }
 
-// CleanupExpiredContentAuditLogs removes expired payload files before deleting
-// their metadata rows. A file removal failure keeps the row so a later pass can
-// retry instead of leaving unindexed retained content on disk.
+// CleanupExpiredContentAuditLogs removes expired conversation payload files
+// before deleting their metadata rows. A file removal failure keeps the
+// session so a later pass can retry instead of leaving unindexed retained
+// content on disk.
 func CleanupExpiredContentAuditLogs(ctx context.Context) error {
 	baseDir, err := filepath.Abs(common.ContentAuditDir())
 	if err != nil {
@@ -52,14 +53,22 @@ func CleanupExpiredContentAuditLogs(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		entries, err := model.GetExpiredContentAuditLogs(ctx, common.GetTimestamp(), contentAuditCleanupBatchSize)
+		sessions, err := model.GetExpiredContentAuditSessions(ctx, common.GetTimestamp(), contentAuditCleanupBatchSize)
 		if err != nil {
 			return err
 		}
-		if len(entries) == 0 {
+		if len(sessions) == 0 {
 			return nil
 		}
-		ids := make([]int64, 0, len(entries))
+		sessionIds := make([]string, 0, len(sessions))
+		for _, session := range sessions {
+			sessionIds = append(sessionIds, session.SessionId)
+		}
+		entries, err := model.GetContentAuditLogsBySessionIds(ctx, sessionIds)
+		if err != nil {
+			return err
+		}
+		eventDirs := make(map[string]struct{}, len(entries))
 		for _, entry := range entries {
 			for _, relativePath := range []string{entry.RequestFile, entry.ResponseFile, entry.WebSocketFile} {
 				if relativePath == "" {
@@ -69,18 +78,20 @@ func CleanupExpiredContentAuditLogs(ctx context.Context) error {
 				if pathErr != nil {
 					return fmt.Errorf("resolve content audit file for event %s: %w", entry.EventId, pathErr)
 				}
-				if removeErr := os.RemoveAll(filepath.Dir(fullPath)); removeErr != nil {
-					return fmt.Errorf("remove content audit files for event %s: %w", entry.EventId, removeErr)
-				}
+				eventDirs[filepath.Dir(fullPath)] = struct{}{}
 			}
-			ids = append(ids, entry.Id)
 		}
-		deleted, err := model.DeleteContentAuditLogs(ctx, ids)
+		for eventDir := range eventDirs {
+			if removeErr := os.RemoveAll(eventDir); removeErr != nil {
+				return fmt.Errorf("remove content audit files in %s: %w", eventDir, removeErr)
+			}
+		}
+		deleted, err := model.DeleteContentAuditSessions(ctx, sessionIds)
 		if err != nil {
 			return err
 		}
 		if deleted == 0 {
-			return fmt.Errorf("content audit cleanup did not delete expired metadata")
+			return fmt.Errorf("content audit cleanup did not delete expired sessions")
 		}
 	}
 }

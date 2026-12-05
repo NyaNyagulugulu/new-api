@@ -121,6 +121,7 @@ func (w *contentAuditResponseWriter) Unwrap() http.ResponseWriter {
 type contentAuditCapture struct {
 	baseDir        string
 	eventId        string
+	rawSessionId   string
 	relativeDir    string
 	eventDir       string
 	createdAt      int64
@@ -164,11 +165,12 @@ func beginContentAudit(c *gin.Context) *contentAuditCapture {
 		return nil
 	}
 	capture := &contentAuditCapture{
-		baseDir:     baseDir,
-		eventId:     eventId,
-		relativeDir: relativeDir,
-		eventDir:    eventDir,
-		createdAt:   createdAt,
+		baseDir:      baseDir,
+		eventId:      eventId,
+		rawSessionId: contentAuditSessionIdFromHeader(c.Request),
+		relativeDir:  relativeDir,
+		eventDir:     eventDir,
+		createdAt:    createdAt,
 	}
 	c.Set(common.ContentAuditContextKey, capture)
 	c.Writer = &contentAuditResponseWriter{ResponseWriter: c.Writer, capture: capture}
@@ -357,7 +359,17 @@ func finishContentAudit(c *gin.Context, capture *contentAuditCapture) {
 		entry.WebSocketSHA256 = capture.websocketSink.digest()
 		entry.IsStream = true
 	}
-	if err := model.CreateContentAuditLog(entry); err != nil {
+	rawSessionId := capture.rawSessionId
+	if rawSessionId == "" {
+		rawSessionId = contentAuditSessionIdFromFile(capture.requestSink, entry.RequestContentType)
+	}
+	if rawSessionId != "" {
+		entry.SessionId = contentAuditScopeSessionId(c.GetInt("id"), c.GetInt("token_id"), rawSessionId)
+	} else {
+		entry.SessionId = contentAuditFallbackSessionId(c, capture.eventId)
+	}
+	messages := contentAuditExtractMessages(capture.baseDir, entry)
+	if err := model.CreateContentAuditRecord(entry, messages); err != nil {
 		logger.LogError(c, common.LogText("content audit record write failed (event_id=%s): %v", capture.eventId, err))
 		_ = os.RemoveAll(capture.eventDir)
 		return
@@ -406,6 +418,99 @@ func (c *contentAuditCapture) captureRequest(ctx *gin.Context) {
 		return
 	}
 	c.requestSink = sink
+	if c.rawSessionId == "" {
+		if rawSessionId := contentAuditSessionIdFromFile(sink, ctx.ContentType()); rawSessionId != "" {
+			c.rawSessionId = rawSessionId
+		}
+	}
+}
+
+func contentAuditSessionIdFromFile(sink *contentAuditSink, contentType string) string {
+	if sink == nil || sink.path == "" || !isTextualContentType(contentType) {
+		return ""
+	}
+	file, err := os.Open(sink.path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	buffer := make([]byte, 64<<10)
+	n, _ := io.ReadFull(file, buffer)
+	if n == 0 {
+		return ""
+	}
+	var payload any
+	if err := common.Unmarshal(buffer[:n], &payload); err != nil {
+		return ""
+	}
+	record, ok := payload.(map[string]any)
+	if !ok {
+		return ""
+	}
+	for _, key := range []string{"conversation_id", "session_id", "chat_id", "thread_id"} {
+		if value, ok := record[key].(string); ok {
+			if sessionId := contentAuditSanitizeSessionId(value); sessionId != "" {
+				return sessionId
+			}
+		}
+	}
+	switch conversation := record["conversation"].(type) {
+	case string:
+		return contentAuditSanitizeSessionId(conversation)
+	case map[string]any:
+		if value, ok := conversation["id"].(string); ok {
+			return contentAuditSanitizeSessionId(value)
+		}
+	}
+	return ""
+}
+
+func contentAuditFallbackSessionId(c *gin.Context, eventId string) string {
+	rawSessionId := contentAuditSanitizeSessionId(c.GetString(common.RequestIdKey))
+	if rawSessionId == "" {
+		rawSessionId = "event_" + eventId
+	}
+	return contentAuditScopeSessionId(c.GetInt("id"), c.GetInt("token_id"), rawSessionId)
+}
+
+func contentAuditSessionIdFromHeader(request *http.Request) string {
+	for _, name := range []string{"X-Conversation-Id", "X-Session-Id", "X-Chat-Id"} {
+		if rawSessionId := contentAuditSanitizeSessionId(request.Header.Get(name)); rawSessionId != "" {
+			return rawSessionId
+		}
+	}
+	return ""
+}
+
+func contentAuditScopeSessionId(userId int, tokenId int, rawSessionId string) string {
+	scoped := fmt.Sprintf("u%d_t%d_%s", userId, tokenId, rawSessionId)
+	if len(scoped) <= 128 {
+		return scoped
+	}
+	sum := sha256.Sum256([]byte(scoped))
+	return "sha256_" + hex.EncodeToString(sum[:])
+}
+
+func contentAuditSanitizeSessionId(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if len(value) > 128 {
+		sum := sha256.Sum256([]byte(value))
+		return "sha256_" + hex.EncodeToString(sum[:])
+	}
+	for _, char := range value {
+		switch {
+		case char >= 'a' && char <= 'z':
+		case char >= 'A' && char <= 'Z':
+		case char >= '0' && char <= '9':
+		case char == '-', char == '_', char == '.', char == ':':
+		default:
+			return ""
+		}
+	}
+	return value
 }
 
 func contentAuditRequestPreview(filePath, contentType string) string {

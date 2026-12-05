@@ -712,6 +712,7 @@ func TestContentAuditEndpointsRequirePermissionAndDoNotInlineActiveContent(t *te
 	now := time.Now().Unix()
 	entry := &model.ContentAuditLog{
 		EventId:             "0123456789abcdef0123456789abcdef",
+		SessionId:           "conversation-content-audit",
 		UserId:              admin.Id,
 		Username:            admin.Username,
 		CreatedAt:           now,
@@ -729,15 +730,22 @@ func TestContentAuditEndpointsRequirePermissionAndDoNotInlineActiveContent(t *te
 		ResponseFile:        relativeFile,
 		ResponseContentType: "text/html",
 	}
-	require.NoError(t, model.CreateContentAuditLog(entry))
+	require.NoError(t, model.CreateContentAuditRecord(entry, []model.ContentAuditMessageInput{{
+		Role: "user",
+		Body: "retained request prompt",
+	}}))
 
 	router := gin.New()
 	router.Use(middleware.RequestId(), middleware.AccessTokenAudit())
 	router.GET("/api/content_audit/", middleware.AdminAuth(), middleware.RequirePermission(authz.ContentAuditRead), GetContentAuditLogs)
 	router.GET("/api/content_audit/:event_id", middleware.AdminAuth(), middleware.RequirePermission(authz.ContentAuditRead), GetContentAuditLogDetail)
 	router.GET("/api/content_audit/:event_id/:part", middleware.AdminAuth(), middleware.RequirePermission(authz.ContentAuditRead), GetContentAuditContent)
+	router.GET("/api/content_audit_sessions/", middleware.AdminAuth(), middleware.RequirePermission(authz.ContentAuditRead), GetContentAuditSessions)
+	router.GET("/api/content_audit_sessions/:session_id", middleware.AdminAuth(), middleware.RequirePermission(authz.ContentAuditRead), GetContentAuditSessionDetail)
 
 	response := auditRequest(router, "GET", "/api/content_audit/", pat)
+	assert.Equal(t, http.StatusForbidden, response.Code)
+	response = auditRequest(router, "GET", "/api/content_audit_sessions/", pat)
 	assert.Equal(t, http.StatusForbidden, response.Code)
 	require.NoError(t, model.DB.Transaction(func(tx *gorm.DB) error {
 		return authz.SetUserPermissionsInTx(tx, admin.Id, authz.PermissionsMap{authz.ResourceContentAudit: {authz.ActionRead: true}})
@@ -762,9 +770,21 @@ func TestContentAuditEndpointsRequirePermissionAndDoNotInlineActiveContent(t *te
 	assert.Contains(t, response.Header().Get("Content-Security-Policy"), "sandbox")
 	assert.Equal(t, `<script>must-not-execute</script>`, response.Body.String())
 
+	response = auditRequest(router, "GET", "/api/content_audit_sessions/?q=retained", pat)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"session_id":"conversation-content-audit"`)
+	assert.Contains(t, response.Body.String(), `"match_snippet"`)
+	assert.NotContains(t, response.Body.String(), relativeFile)
+
+	response = auditRequest(router, "GET", "/api/content_audit_sessions/conversation-content-audit", pat)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), "retained request prompt")
+	assert.Contains(t, response.Body.String(), `"messages"`)
+	assert.NotContains(t, response.Body.String(), relativeFile)
+
 	var audits []model.AuditLog
 	require.NoError(t, model.LOG_DB.Where("action = ?", "content_audit.view").Order("id").Find(&audits).Error)
-	require.Len(t, audits, 2)
+	require.Len(t, audits, 3)
 	for _, audit := range audits {
 		assert.Equal(t, admin.Id, audit.UserId)
 		assert.NotContains(t, audit.Content, "must-not-execute")

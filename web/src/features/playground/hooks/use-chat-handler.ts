@@ -459,7 +459,8 @@ export function useChatHandler({
     (
       messages: Message[],
       generation: number,
-      memoryResults: UserMemory[] = []
+      memoryResults: UserMemory[] = [],
+      sessionId?: string
     ) => {
       const payload = addPersonaContext(
         addLongTermMemoryContext(
@@ -475,7 +476,8 @@ export function useChatHandler({
         (type, chunk) => handleStreamUpdate(generation, type, chunk),
         (usage) => handleStreamComplete(generation, usage),
         (error, errorCode) => handleStreamError(generation, error, errorCode),
-        (status, sources) => handleWebSearchStatus(generation, status, sources)
+        (status, sources) => handleWebSearchStatus(generation, status, sources),
+        sessionId
       )
     },
     [
@@ -517,7 +519,8 @@ export function useChatHandler({
           payload,
           abortController.signal,
           (status, sources) =>
-            handleWebSearchStatus(generation, status, sources)
+            handleWebSearchStatus(generation, status, sources),
+          sessionId
         )
         if (
           abortController.signal.aborted ||
@@ -615,7 +618,9 @@ export function useChatHandler({
                 stream: false,
                 max_tokens: CONTEXT_COMPACTION_MAX_SUMMARY_TOKENS,
               },
-              abortController.signal
+              abortController.signal,
+              undefined,
+              sessionId
             )
             if (
               abortController.signal.aborted ||
@@ -685,7 +690,12 @@ export function useChatHandler({
         }
 
         if (config.stream) {
-          startStreamingChat(preparedMessages, generation, memoryResults)
+          startStreamingChat(
+            preparedMessages,
+            generation,
+            memoryResults,
+            sessionId
+          )
           return
         }
         await startNonStreamingChat(

@@ -256,7 +256,8 @@ export function useStreamRequest() {
       onWebSearch?: (
         status: WebSearchStatus,
         sources: WebSearchSource[]
-      ) => void
+      ) => void,
+      sessionId?: string
     ) => {
       controllersRef.current.get(requestId)?.stop()
 
@@ -271,7 +272,11 @@ export function useStreamRequest() {
       }
 
       const controller = createStreamRequestController({
-        getHeaders: getFreshAuthHeaders,
+        getHeaders: async () => {
+          const headers = await getFreshAuthHeaders()
+          if (sessionId) headers['X-Conversation-Id'] = sessionId
+          return headers
+        },
         createSource: (requestPayload, headers) =>
           new SSE(API_ENDPOINTS.CHAT_COMPLETIONS, {
             headers,

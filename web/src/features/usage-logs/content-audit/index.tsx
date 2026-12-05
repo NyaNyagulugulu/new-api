@@ -48,7 +48,7 @@ export function ContentAuditLogs() {
               <Alert className='shrink-0'>
                 <AlertDescription>
                   {t(
-                    'Relay requests and responses are retained for 30 days for illegal-content traceability. Embedding requests are excluded.'
+                    'Retained conversations expire 30 days after their last message. Keyword search covers extracted request and response text. Embedding requests are excluded.'
                   )}
                 </AlertDescription>
               </Alert>
