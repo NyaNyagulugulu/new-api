@@ -170,7 +170,7 @@ describe('registration availability', () => {
         'https://ai.example.com/oauth/example'
       )
     ).toBe(
-      'https://example.com/register?redirect=/oauth/authorize?client_id=client-id%26redirect_uri=https%253A%252F%252Fai.example.com%252Foauth%252Fexample%26response_type=code%26state=state-token%26scope=openid%2Bprofile%2Bemail'
+      'https://example.com/register?redirect=/authorize?client_id=client-id%26redirect_uri=https%253A%252F%252Fai.example.com%252Foauth%252Fexample%26response_type=code%26state=state-token%26scope=openid%2Bprofile%2Bemail'
     )
   })
 

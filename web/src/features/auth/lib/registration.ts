@@ -101,7 +101,7 @@ export function buildExternalOAuthRegistrationUrl(
       .replaceAll('&', '%26')
       .replaceAll('+', '%2B')
     const registrationUrl = new URL('/register', authorizationUrl.origin)
-    registrationUrl.search = `?redirect=${authorizationUrl.pathname}?${authorizationQuery}`
+    registrationUrl.search = `?redirect=/authorize?${authorizationQuery}`
     return registrationUrl.toString()
   } catch {
     return null
