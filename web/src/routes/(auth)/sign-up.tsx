@@ -18,8 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
+import { createOAuthFlow } from '@/features/auth/api'
+import { rememberOAuthLoginRedirect } from '@/features/auth/lib/oauth-callback-mode'
 import {
-  getExternalOAuthRegistrationUrl,
+  buildExternalOAuthRegistrationUrl,
+  getExternalOAuthRegistrationProvider,
   getRegistrationAvailability,
 } from '@/features/auth/lib/registration'
 import { SignUp } from '@/features/auth/sign-up'
@@ -28,7 +31,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 export const Route = createFileRoute('/(auth)/sign-up')({
   component: SignUp,
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, location }) => {
     const { auth } = useAuthStore.getState()
 
     // 如果已经有用户信息，说明已登录，注册页对其无意义，跳转到 dashboard
@@ -46,11 +49,28 @@ export const Route = createFileRoute('/(auth)/sign-up')({
       throw redirect({ to: '/sign-in' })
     }
 
-    const externalRegistrationUrl =
+    const externalProvider =
       status?.local_registration_disabled === true
-        ? getExternalOAuthRegistrationUrl(status)
+        ? getExternalOAuthRegistrationProvider(status)
         : null
-    if (externalRegistrationUrl) {
+    if (externalProvider) {
+      const state = await createOAuthFlow(externalProvider.slug, 'login')
+      const redirectTo =
+        typeof location.search === 'object' &&
+        location.search !== null &&
+        'redirect' in location.search &&
+        typeof location.search.redirect === 'string'
+          ? location.search.redirect
+          : undefined
+      rememberOAuthLoginRedirect(state, redirectTo)
+      const externalRegistrationUrl = buildExternalOAuthRegistrationUrl(
+        externalProvider,
+        state,
+        `${window.location.origin}/oauth/${externalProvider.slug}`
+      )
+      if (!externalRegistrationUrl) {
+        throw new Error('Failed to initialize OAuth registration')
+      }
       throw redirect({ href: externalRegistrationUrl, replace: true })
     }
   },

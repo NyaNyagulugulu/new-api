@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { SystemStatus } from '../types'
+import type { CustomOAuthProviderInfo, SystemStatus } from '../types'
 import { hasOAuthProviders } from './oauth'
 
 export interface RegistrationAvailability {
@@ -25,15 +25,17 @@ export interface RegistrationAvailability {
 }
 
 /**
- * Resolve the OAuth provider's human registration page.
+ * Resolve the custom OAuth provider whose authorization server exposes a
+ * human registration page.
  *
  * Custom OAuth providers expose registration at `/register` on the
  * authorization server origin. Built-in providers do not share this
- * convention, so only custom providers are considered.
+ * convention, so only a single custom provider without built-in providers is
+ * considered.
  */
-export function getExternalOAuthRegistrationUrl(
+export function getExternalOAuthRegistrationProvider(
   status: SystemStatus | null
-): string | null {
+): CustomOAuthProviderInfo | null {
   const providers = status?.custom_oauth_providers
   if (providers?.length !== 1) return null
   const hasBuiltInProvider = Boolean(
@@ -47,7 +49,7 @@ export function getExternalOAuthRegistrationUrl(
   if (hasBuiltInProvider) return null
 
   const provider = providers[0]
-  if (!provider?.authorization_endpoint) return null
+  if (!provider?.authorization_endpoint || !provider.client_id) return null
 
   try {
     const authorizationUrl = new URL(provider.authorization_endpoint)
@@ -57,7 +59,50 @@ export function getExternalOAuthRegistrationUrl(
     ) {
       return null
     }
-    return new URL('/register', authorizationUrl.origin).toString()
+    return provider
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Build the authorization-server registration URL and carry the complete
+ * authorization request through its `redirect` query parameter.
+ */
+export function buildExternalOAuthRegistrationUrl(
+  provider: CustomOAuthProviderInfo,
+  state: string,
+  redirectUri: string
+): string | null {
+  if (!state || !redirectUri) return null
+
+  try {
+    const authorizationUrl = new URL(provider.authorization_endpoint)
+    if (
+      authorizationUrl.protocol !== 'https:' &&
+      authorizationUrl.protocol !== 'http:'
+    ) {
+      return null
+    }
+
+    authorizationUrl.searchParams.set('client_id', provider.client_id)
+    authorizationUrl.searchParams.set(
+      'redirect_uri',
+      encodeURIComponent(redirectUri)
+    )
+    authorizationUrl.searchParams.set('response_type', 'code')
+    authorizationUrl.searchParams.set('state', state)
+    if (provider.scopes) {
+      authorizationUrl.searchParams.set('scope', provider.scopes)
+    }
+
+    const authorizationQuery = authorizationUrl.searchParams
+      .toString()
+      .replaceAll('&', '%26')
+      .replaceAll('+', '%2B')
+    const registrationUrl = new URL('/register', authorizationUrl.origin)
+    registrationUrl.search = `?redirect=${authorizationUrl.pathname}?${authorizationQuery}`
+    return registrationUrl.toString()
   } catch {
     return null
   }

@@ -23,7 +23,8 @@ import { SignIn } from '../../sign-in'
 import { SignUpForm } from '../../sign-up/components/sign-up-form'
 import type { SystemStatus } from '../../types'
 import {
-  getExternalOAuthRegistrationUrl,
+  buildExternalOAuthRegistrationUrl,
+  getExternalOAuthRegistrationProvider,
   getRegistrationAvailability,
 } from '../registration'
 
@@ -133,7 +134,7 @@ describe('registration availability', () => {
     })
   })
 
-  it('derives the custom provider registration page from its authorization origin', () => {
+  it('resolves the custom provider for external registration', () => {
     const status: SystemStatus = {
       register_enabled: true,
       local_registration_disabled: true,
@@ -146,21 +147,34 @@ describe('registration availability', () => {
       ],
     }
 
-    expect(getExternalOAuthRegistrationUrl(status)).toBe(
-      'https://auth.example.com/register'
-    )
+    expect(getExternalOAuthRegistrationProvider(status)?.slug).toBe('example')
   })
 
   it('does not derive a registration page without a custom provider', () => {
     expect(
-      getExternalOAuthRegistrationUrl({
+      getExternalOAuthRegistrationProvider({
         register_enabled: true,
         github_oauth: true,
       })
     ).toBeNull()
   })
 
-  it('links sign-up directly to the custom OAuth registration page', () => {
+  it('builds the external registration redirect with OAuth parameters', () => {
+    expect(
+      buildExternalOAuthRegistrationUrl(
+        {
+          ...customProvider,
+          scopes: 'openid profile email',
+        },
+        'state-token',
+        'https://ai.example.com/oauth/example'
+      )
+    ).toBe(
+      'https://example.com/register?redirect=/oauth/authorize?client_id=client-id%26redirect_uri=https%253A%252F%252Fai.example.com%252Foauth%252Fexample%26response_type=code%26state=state-token%26scope=openid%2Bprofile%2Bemail'
+    )
+  })
+
+  it('links sign-up through the route that starts external registration', () => {
     status.current = {
       register_enabled: true,
       local_registration_disabled: true,
@@ -176,7 +190,7 @@ describe('registration availability', () => {
 
     expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute(
       'href',
-      'https://auth.example.com/register'
+      '/sign-up'
     )
   })
 
