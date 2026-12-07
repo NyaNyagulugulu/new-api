@@ -194,14 +194,20 @@ func TestContentAuditSessionDatabaseMatrix(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, sessionId, detail.SessionId)
 
-			logs, err := GetContentAuditLogsBySessionId(sessionId)
+			var ts, id int64
+			for i, body := range []string{"这是回答", "继续", "请分析政治局势"} {
+				messages, more, err := GetContentAuditMessagePage(t.Context(), sessionId, "", ts, id, 1)
+				require.NoError(t, err)
+				require.Len(t, messages, 1)
+				assert.Equal(t, body, string(messages[0].Body))
+				assert.Equal(t, i < 2, more)
+				ts, id = messages[0].CreatedAt, messages[0].Id
+			}
+			hits, more, err := GetContentAuditMessagePage(t.Context(), sessionId, "政治", 0, 0, 1)
 			require.NoError(t, err)
-			assert.Len(t, logs, 2)
-
-			messages, err := GetContentAuditMessagesBySessionId(sessionId)
-			require.NoError(t, err)
-			assert.Len(t, messages, 3)
-			assert.Equal(t, "请分析政治局势", string(messages[0].Body))
+			require.Len(t, hits, 1)
+			assert.False(t, more)
+			assert.Equal(t, "请分析政治局势", string(hits[0].Body))
 
 			expired := &ContentAuditLog{
 				EventId:   "session-event-expired",

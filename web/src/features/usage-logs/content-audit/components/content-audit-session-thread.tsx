@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, ArrowLeft, ChevronDown } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -58,7 +58,6 @@ import {
   contentAuditKindLabel,
   contentAuditKindVariant,
 } from '../lib/content-audit'
-import { countTextMatches } from '../lib/highlight'
 import { HighlightedText } from './content-audit-highlight'
 
 const ROLE_LABELS: Record<string, string> = {
@@ -221,23 +220,16 @@ export function ContentAuditSessionThread(props: {
   onBack?: () => void
 }) {
   const { t } = useTranslation()
+  const [cursors, setCursors] = useState<string[]>([])
+  const before = cursors.at(-1)
   const detail = useQuery({
-    queryKey: ['content-audit-session', props.sessionId],
-    queryFn: () => getContentAuditSession(props.sessionId),
+    queryKey: ['content-audit-session', props.sessionId, props.query, before],
+    queryFn: ({ signal }) =>
+      getContentAuditSession(props.sessionId, before, props.query, signal),
+    gcTime: 0,
     retry: false,
   })
   const messages = detail.data?.messages
-  const matchCount = useMemo(
-    () =>
-      (messages ?? []).reduce(
-        (total, message) =>
-          total +
-          countTextMatches(message.text, props.query) +
-          countTextMatches(message.reasoning, props.query),
-        0
-      ),
-    [messages, props.query]
-  )
 
   if (detail.isPending) {
     return (
@@ -312,13 +304,28 @@ export function ContentAuditSessionThread(props: {
               {dayjs.unix(session.expires_at).format('YYYY-MM-DD HH:mm')}
             </span>
           </div>
-          {props.query && matchCount > 0 && (
-            <p className='text-primary mt-1 text-xs'>
-              {t('{{count}} matches highlighted', { count: matchCount })}
-            </p>
-          )}
         </div>
       </header>
+      {(session.next_before || before) && (
+        <nav className='flex shrink-0 justify-end gap-1 border-b px-3 py-1'>
+          <Button
+            size='sm'
+            variant='ghost'
+            disabled={!session.next_before}
+            onClick={() => setCursors([...cursors, session.next_before])}
+          >
+            {t('Previous page')}
+          </Button>
+          <Button
+            size='sm'
+            variant='ghost'
+            disabled={!before}
+            onClick={() => setCursors(cursors.slice(0, -1))}
+          >
+            {t('Next page')}
+          </Button>
+        </nav>
+      )}
       {messageList.length === 0 ? (
         <div className='text-muted-foreground flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm'>
           <p>{t('This conversation has no searchable text.')}</p>
@@ -337,38 +344,16 @@ function SessionMessages(props: {
   messages: ContentAuditSessionMessage[]
   query?: string
 }) {
-  const { t } = useTranslation()
-  const [visibleCount, setVisibleCount] = useState(100)
   const items = useMemo(
     () => buildThreadItems(props.messages),
     [props.messages]
   )
-  useEffect(() => {
-    if (props.query) {
-      setVisibleCount(items.length)
-    }
-  }, [items.length, props.query])
-  const hiddenCount = Math.max(0, items.length - visibleCount)
-  const visibleItems = hiddenCount > 0 ? items.slice(-visibleCount) : items
-
   return (
     <Conversation className='h-full min-h-0'>
       <ConversationContent className='space-y-4 p-4'>
-        {hiddenCount > 0 && (
-          <div className='flex justify-center pb-2'>
-            <Button
-              type='button'
-              size='sm'
-              variant='outline'
-              onClick={() => setVisibleCount((count) => count + 100)}
-            >
-              {t('Show {{count}} earlier messages', { count: hiddenCount })}
-            </Button>
-          </div>
-        )}
-        {visibleItems.map((item) => {
+        {items.map((item) => {
           if (item.kind === 'tool') {
-            return <ToolMessage key={item.id} item={item} query={props.query} />
+            return <ToolMessage key={item.id} item={item} />
           }
           if (item.kind === 'note') {
             return <NoteMessage key={item.id} item={item} query={props.query} />
@@ -387,23 +372,21 @@ function SessionMessages(props: {
   )
 }
 
-function ToolMessage(props: {
-  item: Extract<ThreadItem, { kind: 'tool' }>
-  query?: string
-}) {
+function ToolMessage(props: { item: Extract<ThreadItem, { kind: 'tool' }> }) {
   const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
   return (
-    <Tool defaultOpen={Boolean(props.query)} className='mb-0'>
+    <Tool open={open} onOpenChange={setOpen} className='mb-0'>
       <ToolHeader
         title={props.item.name}
         type={`tool-${props.item.name}`}
         state={props.item.output ? 'output-available' : 'input-available'}
       />
       <ToolContent>
-        {props.item.input && (
+        {open && props.item.input && (
           <ToolInput input={parseToolInput(props.item.input) as never} />
         )}
-        {props.item.output && (
+        {open && props.item.output && (
           <ToolOutput
             output={props.item.output}
             errorText=''
@@ -469,17 +452,30 @@ function SessionMessage(props: {
     role === 'reasoning'
   const content = (
     <div className='min-w-0 space-y-2'>
-      {props.message.reasoning && (
-        <Reasoning defaultOpen={Boolean(props.query)} isStreaming={false}>
-          <ReasoningTrigger>{t('Reasoning')}</ReasoningTrigger>
-          <ReasoningContent>
-            <HighlightedText
-              text={props.message.reasoning}
-              query={props.query}
-            />
-          </ReasoningContent>
-        </Reasoning>
-      )}
+      {props.message.reasoning &&
+        (props.query ? (
+          <Collapsible className='group bg-muted/20 rounded-xl border'>
+            <CollapsibleTrigger className='flex w-full items-center justify-between gap-3 px-3 py-2 text-left'>
+              <span className='text-muted-foreground text-xs font-medium tracking-wide uppercase'>
+                {t('Reasoning')}
+              </span>
+              <ChevronDown className='text-muted-foreground size-4 transition-transform group-data-[panel-open]:rotate-180' />
+            </CollapsibleTrigger>
+            <CollapsibleContent className='px-3 pb-3'>
+              <div className='max-h-64 overflow-auto text-xs break-words whitespace-pre-wrap'>
+                <HighlightedText
+                  text={props.message.reasoning}
+                  query={props.query}
+                />
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        ) : (
+          <Reasoning defaultOpen={false} isStreaming={false}>
+            <ReasoningTrigger>{t('Reasoning')}</ReasoningTrigger>
+            <ReasoningContent>{props.message.reasoning}</ReasoningContent>
+          </Reasoning>
+        ))}
       {props.message.text && (
         <MessageContent
           variant='flat'
@@ -505,7 +501,7 @@ function SessionMessage(props: {
     return (
       <Collapsible
         className='group bg-muted/20 rounded-xl border'
-        defaultOpen={Boolean(props.query)}
+        defaultOpen={false}
       >
         <CollapsibleTrigger className='flex w-full items-center justify-between gap-3 px-3 py-2 text-left'>
           <span className='text-muted-foreground text-xs font-medium tracking-wide uppercase'>

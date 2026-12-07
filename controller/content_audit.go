@@ -3,6 +3,7 @@ package controller
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"os"
@@ -152,12 +153,18 @@ func GetContentAuditSessionDetail(c *gin.Context) {
 		common.ApiErrorT(c, "Content audit record not found")
 		return
 	}
-	entries, err := model.GetContentAuditLogsBySessionId(sessionId)
-	if err != nil {
-		common.ApiError(c, err)
-		return
+	var beforeTime, beforeId int64
+	if cursor := c.Query("before"); cursor != "" {
+		ts, id, ok := strings.Cut(cursor, ":")
+		var tsErr, idErr error
+		beforeTime, tsErr = strconv.ParseInt(ts, 10, 64)
+		beforeId, idErr = strconv.ParseInt(id, 10, 64)
+		if !ok || tsErr != nil || idErr != nil || beforeTime < 0 || beforeId < 1 {
+			common.ApiErrorT(c, "Invalid content audit pagination")
+			return
+		}
 	}
-	messages, err := model.GetContentAuditMessagesBySessionId(sessionId)
+	messages, hasOlder, err := model.GetContentAuditMessagePage(c.Request.Context(), sessionId, strings.TrimSpace(c.Query("q")), beforeTime, beforeId, 20)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -166,13 +173,17 @@ func GetContentAuditSessionDetail(c *gin.Context) {
 		"session_id": sessionId,
 		"part":       "session",
 	})
+	nextBefore := ""
+	if hasOlder {
+		nextBefore = fmt.Sprintf("%d:%d", messages[0].CreatedAt, messages[0].Id)
+	}
 	common.ApiSuccess(c, struct {
 		*model.ContentAuditSession
-		Entries  []*model.ContentAuditLog     `json:"entries"`
-		Messages []*model.ContentAuditMessage `json:"messages"`
+		NextBefore string                       `json:"next_before"`
+		Messages   []*model.ContentAuditMessage `json:"messages"`
 	}{
 		ContentAuditSession: session,
-		Entries:             entries,
+		NextBefore:          nextBefore,
 		Messages:            messages,
 	})
 }

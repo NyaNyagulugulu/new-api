@@ -126,6 +126,7 @@ export function ContentAuditSessionsView(props: { enabled: boolean }) {
       >
         {selectedId ? (
           <ContentAuditSessionThread
+            key={JSON.stringify([selectedId, filters.q])}
             sessionId={selectedId}
             query={filters.q}
             onBack={isMobile ? () => setSelectedId(null) : undefined}

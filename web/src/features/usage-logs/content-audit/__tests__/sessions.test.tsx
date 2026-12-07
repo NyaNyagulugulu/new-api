@@ -27,6 +27,7 @@ import en from '@/i18n/locales/en.json'
 import { api } from '@/lib/api'
 
 import type { ContentAuditSession, ContentAuditSessionDetail } from '../api'
+import { HighlightedText } from '../components/content-audit-highlight'
 import { ContentAuditViewer } from '../components/content-audit-viewer'
 import { cleanContentAuditTitle } from '../lib/content-audit'
 
@@ -76,7 +77,7 @@ const session: ContentAuditSession = {
 
 const detail: ContentAuditSessionDetail = {
   ...session,
-  entries: [],
+  next_before: '',
   messages: [
     {
       id: 1,
@@ -247,6 +248,31 @@ it('renders embedded tool calls as compact tool cards', async () => {
   expect(await screen.findByText('构建完成。')).toBeVisible()
 })
 
+it('replaces the current message page when browsing older search results', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+    const before = (config?.params as { before?: string } | undefined)?.before
+    const data = url.endsWith('/')
+      ? { items: [session], total: 1 }
+      : {
+          ...detail,
+          messages: [before ? detail.messages[0] : detail.messages[1]],
+          next_before: before ? '' : '1788600001:2',
+        }
+    return { data: { success: true, data } } as never
+  })
+  await renderViewer()
+  await userEvent.type(
+    screen.getByRole('textbox', { name: 'Search conversation content' }),
+    '政治{Enter}'
+  )
+  expect(await screen.findByText('这是回答')).toBeVisible()
+  await userEvent.click(await screen.findByText('Previous page'))
+  expect(await screen.findByText('政治', { selector: 'mark' })).toBeVisible()
+  expect(screen.queryByText('这是回答')).toBeNull()
+  await userEvent.click(screen.getByText('Next page'))
+  expect(await screen.findByText('这是回答')).toBeVisible()
+})
+
 it('hides noisy background titles instead of showing them as conversation names', () => {
   expect(
     cleanContentAuditTitle(
@@ -256,4 +282,12 @@ it('hides noisy background titles instead of showing them as conversation names'
   expect(cleanContentAuditTitle('Implement tiled split workflow')).toBe(
     'Implement tiled split workflow'
   )
+})
+
+it('keeps the full audit text without mounting a mark for every repeated search hit', () => {
+  const text = `${'SQL '.repeat(1024)}end`
+  const { container } = render(<HighlightedText text={text} query='sql' />)
+  expect(container.textContent).toBe(text)
+  expect(container.querySelector('mark')?.textContent).toBe('SQL')
+  expect(container.querySelectorAll('mark').length).toBeLessThanOrEqual(64)
 })

@@ -20,13 +20,52 @@ import { Fragment } from 'react'
 
 import { escapeRegExp } from '../lib/highlight'
 
+const MAX_HIGHLIGHTS = 64
+
 function splitHighlightedText(text: string, query: string) {
   const regex = new RegExp(`(${escapeRegExp(query)})`, 'gi')
-  return text.split(regex).map((part, index) => ({
-    key: `${index}:${part.length}`,
-    text: part,
-    match: part.toLowerCase() === query.toLowerCase(),
-  }))
+  const parts: { key: string; text: string; match: boolean }[] = []
+  let matchCount = 0
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({
+        key: `${parts.length}:${lastIndex}`,
+        text: text.slice(lastIndex, match.index),
+        match: false,
+      })
+    }
+    if (matchCount < MAX_HIGHLIGHTS) {
+      parts.push({
+        key: `${parts.length}:${match.index}`,
+        text: match[0],
+        match: true,
+      })
+    } else {
+      const previous = parts.at(-1)
+      if (previous && !previous.match) {
+        previous.text += match[0]
+      } else {
+        parts.push({
+          key: `${parts.length}:${match.index}`,
+          text: match[0],
+          match: false,
+        })
+      }
+    }
+    matchCount += 1
+    lastIndex = match.index + match[0].length
+    if (match[0].length === 0) regex.lastIndex += 1
+  }
+  if (lastIndex < text.length) {
+    parts.push({
+      key: `${parts.length}:${lastIndex}`,
+      text: text.slice(lastIndex),
+      match: false,
+    })
+  }
+  return parts
 }
 
 export function HighlightedText(props: {

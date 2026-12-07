@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -480,6 +481,7 @@ func GetContentAuditSessions(filter ContentAuditSessionFilter, startIdx int, lim
 type contentAuditMatchCountRow struct {
 	SessionId string
 	Total     int64
+	FirstId   int64
 }
 
 func contentAuditAttachMatches(sessions []*ContentAuditSession, pattern, query string) error {
@@ -489,7 +491,7 @@ func contentAuditAttachMatches(sessions []*ContentAuditSession, pattern, query s
 	}
 	counts := make([]contentAuditMatchCountRow, 0, len(sessions))
 	if err := DB.Model(&ContentAuditMessage{}).
-		Select("session_id, COUNT(*) AS total").
+		Select("session_id, COUNT(*) AS total, MIN(id) AS first_id").
 		Where("session_id IN ?", ids).
 		Where(
 			"(LOWER(body) LIKE ? ESCAPE '!' OR LOWER(reasoning) LIKE ? ESCAPE '!' OR LOWER(name) LIKE ? ESCAPE '!')",
@@ -501,23 +503,15 @@ func contentAuditAttachMatches(sessions []*ContentAuditSession, pattern, query s
 		Scan(&counts).Error; err != nil {
 		return err
 	}
-	matches := make([]*ContentAuditMessage, 0, len(ids))
-	if err := DB.
-		Where("session_id IN ?", ids).
-		Where(
-			"(LOWER(body) LIKE ? ESCAPE '!' OR LOWER(reasoning) LIKE ? ESCAPE '!' OR LOWER(name) LIKE ? ESCAPE '!')",
-			pattern,
-			pattern,
-			pattern,
-		).
-		Order("id ASC").
-		Limit(1000).
-		Find(&matches).Error; err != nil {
-		return err
-	}
 	countBySession := make(map[string]int, len(counts))
+	firstIds := make([]int64, 0, len(counts))
 	for _, row := range counts {
 		countBySession[row.SessionId] = int(row.Total)
+		firstIds = append(firstIds, row.FirstId)
+	}
+	matches := make([]*ContentAuditMessage, 0, len(firstIds))
+	if err := DB.Select("session_id", "body", "reasoning", "name").Where("id IN ?", firstIds).Find(&matches).Error; err != nil {
+		return err
 	}
 	snippetBySession := make(map[string]string, len(ids))
 	for _, message := range matches {
@@ -600,21 +594,6 @@ func GetContentAuditSessionBySessionId(sessionId string) (*ContentAuditSession, 
 	return &session, nil
 }
 
-func GetContentAuditLogsBySessionId(sessionId string) ([]*ContentAuditLog, error) {
-	entries := make([]*ContentAuditLog, 0)
-	if err := DB.
-		Where("session_id = ?", sessionId).
-		Order("created_at ASC").
-		Order("id ASC").
-		Find(&entries).Error; err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		contentAuditAvailability(entry)
-	}
-	return entries, nil
-}
-
 func GetContentAuditLogsBySessionIds(ctx context.Context, sessionIds []string) ([]*ContentAuditLog, error) {
 	if len(sessionIds) == 0 {
 		return nil, nil
@@ -626,15 +605,29 @@ func GetContentAuditLogsBySessionIds(ctx context.Context, sessionIds []string) (
 	return entries, err
 }
 
-func GetContentAuditMessagesBySessionId(sessionId string) ([]*ContentAuditMessage, error) {
+func GetContentAuditMessagePage(ctx context.Context, sessionId, keyword string, beforeTime, beforeId int64, limit int) ([]*ContentAuditMessage, bool, error) {
+	query := DB.WithContext(ctx).Where("session_id = ?", sessionId)
+	if keyword != "" {
+		pattern, err := contentAuditKeywordPattern(keyword)
+		if err != nil {
+			return nil, false, err
+		}
+		query = query.Where("(LOWER(body) LIKE ? ESCAPE '!' OR LOWER(reasoning) LIKE ? ESCAPE '!' OR LOWER(name) LIKE ? ESCAPE '!')", pattern, pattern, pattern)
+	}
+	if beforeId > 0 {
+		query = query.Where("(created_at < ? OR (created_at = ? AND id < ?))", beforeTime, beforeTime, beforeId)
+	}
+	limit = min(max(limit, 1), 20)
 	messages := make([]*ContentAuditMessage, 0)
-	err := DB.
-		Where("session_id = ?", sessionId).
-		Order("created_at ASC").
-		Order("id ASC").
-		Limit(5000).
-		Find(&messages).Error
-	return messages, err
+	if err := query.Order("created_at DESC, id DESC").Limit(limit + 1).Find(&messages).Error; err != nil {
+		return nil, false, err
+	}
+	hasOlder := len(messages) > limit
+	if hasOlder {
+		messages = messages[:limit]
+	}
+	slices.Reverse(messages)
+	return messages, hasOlder, nil
 }
 
 func GetExpiredContentAuditSessions(ctx context.Context, timestamp int64, limit int) ([]*ContentAuditSession, error) {

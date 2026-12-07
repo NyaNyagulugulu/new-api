@@ -99,7 +99,7 @@ func TestRelayContentAuditCapturesJSONRequestAndStreamingResponse(t *testing.T) 
 	assert.Contains(t, string(responseBody), "retained answer")
 	assert.Contains(t, string(responseBody), "[DONE]")
 
-	messages, err := model.GetContentAuditMessagesBySessionId("u7_t11_conversation-audit")
+	messages, _, err := model.GetContentAuditMessagePage(t.Context(), "u7_t11_conversation-audit", "", 0, 0, 20)
 	require.NoError(t, err)
 	require.Len(t, messages, 2)
 	assert.Equal(t, "user", messages[0].Role)
@@ -145,7 +145,7 @@ func TestRelayContentAuditExtractsMultipartFieldsAndSkipsEmbeddings(t *testing.T
 	assert.Contains(t, entry.RequestPreview, "Size: 11")
 	assert.Contains(t, entry.RequestPreview, "SHA-256:")
 
-	messages, err := model.GetContentAuditMessagesBySessionId(entry.SessionId)
+	messages, _, err := model.GetContentAuditMessagePage(t.Context(), entry.SessionId, "", 0, 0, 20)
 	require.NoError(t, err)
 	require.Len(t, messages, 3)
 	assert.Contains(t, string(messages[0].Body), "whisper-audit")
@@ -283,7 +283,7 @@ func TestContentAuditFingerprintGroupsFullHistoryRequests(t *testing.T) {
 	assert.Equal(t, sessions[0].SessionId, storedLogs[0].SessionId)
 	assert.Equal(t, sessions[0].SessionId, storedLogs[1].SessionId)
 
-	messages, err := model.GetContentAuditMessagesBySessionId(sessions[0].SessionId)
+	messages, _, err := model.GetContentAuditMessagePage(t.Context(), sessions[0].SessionId, "", 0, 0, 20)
 	require.NoError(t, err)
 	require.NotEmpty(t, messages)
 	assert.Equal(t, "user", messages[0].Role)

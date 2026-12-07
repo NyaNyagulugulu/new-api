@@ -101,7 +101,7 @@ export interface ContentAuditSessionMessage {
 }
 
 export interface ContentAuditSessionDetail extends ContentAuditSession {
-  entries: ContentAuditLog[]
+  next_before: string
   messages: ContentAuditSessionMessage[]
 }
 
@@ -178,10 +178,14 @@ export async function getContentAuditSessions(
 }
 
 export async function getContentAuditSession(
-  sessionId: string
+  sessionId: string,
+  before: string | undefined,
+  query: string | undefined,
+  signal: AbortSignal
 ): Promise<ContentAuditSessionDetail> {
   const response = await api.get<ApiResponse<ContentAuditSessionDetail>>(
-    `/api/content_audit_sessions/${encodeURIComponent(sessionId)}`
+    `/api/content_audit_sessions/${encodeURIComponent(sessionId)}`,
+    { params: { before, q: query }, signal }
   )
   if (!response.data.success || !response.data.data) {
     throw createServerError(
