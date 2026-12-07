@@ -237,11 +237,12 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 
 					summary, err := GetProfitSummary(0, 0)
 					require.NoError(t, err)
-					assert.Equal(t, int64(2000000), summary.IncomeQuota)
-					assert.InDelta(t, 4, summary.IncomeCNY, 1e-12)
+					// Top-ups are cash receipts, not revenue for the usage period.
+					assert.Equal(t, int64(500000), summary.IncomeQuota)
+					assert.InDelta(t, 1, summary.IncomeCNY, 1e-12)
 					assert.InDelta(t, 1.25, summary.ExpenseCNY, 1e-12)
-					assert.InDelta(t, 2.75, summary.NetCNY, 1e-12)
-					assert.Equal(t, int64(3), summary.IncomeCount)
+					assert.InDelta(t, -0.25, summary.NetCNY, 1e-12)
+					assert.Equal(t, int64(1), summary.IncomeCount)
 					assert.Equal(t, int64(4), summary.TotalConsumeCount)
 					assert.Equal(t, int64(3), summary.PricedConsumeCount)
 					assert.Zero(t, summary.PendingConsumeCount)
@@ -250,9 +251,9 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					trends, err := GetProfitTrends(100, 100, "day")
 					require.NoError(t, err)
 					require.Len(t, trends.Items, 1)
-					assert.InDelta(t, 4, trends.Items[0].IncomeCNY, 1e-12)
+					assert.InDelta(t, 1, trends.Items[0].IncomeCNY, 1e-12)
 					assert.InDelta(t, 1.25, trends.Items[0].ExpenseCNY, 1e-12)
-					assert.InDelta(t, 2.75, trends.Items[0].NetCNY, 1e-12)
+					assert.InDelta(t, -0.25, trends.Items[0].NetCNY, 1e-12)
 				})
 			}
 		})

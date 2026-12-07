@@ -29,8 +29,8 @@ import type {
   ProfitTrendGranularity,
   ProfitTrendPoint,
 } from '@/features/dashboard/types'
-import dayjs from '@/lib/dayjs'
 import { formatCNYAmount } from '@/lib/currency'
+import dayjs from '@/lib/dayjs'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useChartTheme } from '@/lib/use-chart-theme'
 import { cn } from '@/lib/utils'
@@ -46,7 +46,7 @@ const PROFIT_METRICS: Array<{
   value: ProfitMetric
   labelKey: string
 }> = [
-  { value: 'income_cny', labelKey: 'Income' },
+  { value: 'income_cny', labelKey: 'Usage revenue' },
   { value: 'expense_cny', labelKey: 'Upstream expense' },
   { value: 'net_cny', labelKey: 'Net income' },
 ]
@@ -66,8 +66,7 @@ function trendValues(
   granularity: ProfitTrendGranularity
 ) {
   return points.map((point) => ({
-    period:
-      granularity === 'day' ? point.period.slice(5) : point.period,
+    period: granularity === 'day' ? point.period.slice(5) : point.period,
     fullPeriod: point.period,
     value: point[metric],
   }))
@@ -223,7 +222,8 @@ export function ProfitTrendCharts() {
   })
 
   const metricLabel = t(
-    PROFIT_METRICS.find((item) => item.value === metric)?.labelKey ?? 'Income'
+    PROFIT_METRICS.find((item) => item.value === metric)?.labelKey ??
+      'Usage revenue'
   )
   const dailyValues = useMemo(
     () => trendValues(dailyQuery.data?.items ?? [], metric, 'day'),

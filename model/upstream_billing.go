@@ -3,14 +3,11 @@ package model
 import (
 	"fmt"
 	"math"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"gorm.io/gorm"
 )
@@ -215,8 +212,8 @@ func loadProfitConsumeLogs(startTimestamp int64, endTimestamp int64) ([]profitCo
 	return logs, settings, nil
 }
 
-func consumeLocalChargeCNY(log *profitConsumeLog) float64 {
-	if log == nil || common.QuotaPerUnit <= 0 {
+func consumeLocalChargeQuota(log *profitConsumeLog) int64 {
+	if log == nil {
 		return 0
 	}
 	quota := int64(log.Quota)
@@ -230,6 +227,14 @@ func consumeLocalChargeCNY(log *profitConsumeLog) float64 {
 		quota = *other.SubscriptionConsumed
 	}
 	if quota <= 0 {
+		return 0
+	}
+	return quota
+}
+
+func consumeLocalChargeCNY(log *profitConsumeLog) float64 {
+	quota := consumeLocalChargeQuota(log)
+	if common.QuotaPerUnit <= 0 {
 		return 0
 	}
 	return float64(quota) / common.QuotaPerUnit
@@ -311,39 +316,11 @@ func applyProfitTimeRange(query *gorm.DB, startTimestamp int64, endTimestamp int
 	return query
 }
 
-// GetProfitSummary computes wallet top-up income against synchronized New API
-// charges and the configured profit rate of channels without exact billing.
+// GetProfitSummary computes revenue from charged usage against synchronized
+// New API charges and the configured profit rate of channels without exact
+// billing.
 func GetProfitSummary(startTimestamp int64, endTimestamp int64) (*ProfitSummary, error) {
 	summary := &ProfitSummary{}
-
-	var topup struct {
-		Quota int64 `gorm:"column:quota"`
-		Count int64 `gorm:"column:count"`
-	}
-	topupQuery := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
-		Select("COALESCE(SUM(quota), 0) AS quota, COUNT(*) AS count").
-		Where("type = ? AND quota > 0", LogTypeTopup)
-	if err := topupQuery.Scan(&topup).Error; err != nil {
-		return nil, err
-	}
-	summary.IncomeQuota = topup.Quota
-	summary.IncomeCount = topup.Count
-
-	// Top-up logs predating the quota field stored the credited amount in their
-	// localized content. Parse only those legacy rows; current rows use Quota.
-	var legacyTopups []Log
-	legacyQuery := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
-		Select("id, content, other").
-		Where("type = ? AND quota <= 0", LogTypeTopup)
-	if err := legacyQuery.Find(&legacyTopups).Error; err != nil {
-		return nil, err
-	}
-	for i := range legacyTopups {
-		if quota := legacyTopupQuota(&legacyTopups[i]); quota > 0 {
-			summary.IncomeQuota += quota
-			summary.IncomeCount++
-		}
-	}
 
 	consumeLogs, channelSettings, err := loadProfitConsumeLogs(startTimestamp, endTimestamp)
 	if err != nil {
@@ -351,6 +328,10 @@ func GetProfitSummary(startTimestamp int64, endTimestamp int64) (*ProfitSummary,
 	}
 	for i := range consumeLogs {
 		log := &consumeLogs[i]
+		if localQuota := consumeLocalChargeQuota(log); localQuota > 0 {
+			summary.IncomeQuota += localQuota
+			summary.IncomeCount++
+		}
 		settings, ok := channelSettings[log.ChannelId]
 		var settingsPointer *profitChannelSettings
 		if ok {
@@ -422,33 +403,16 @@ func GetProfitTrends(startTimestamp int64, endTimestamp int64, granularity strin
 		ordered = append(ordered, point)
 	}
 
-	var topups []Log
-	if err := applyProfitTimeRange(LOG_DB.Model(&Log{}), startTimestamp, endTimestamp).
-		Select("created_at, quota, content, other").
-		Where("type = ?", LogTypeTopup).
-		Find(&topups).Error; err != nil {
-		return nil, err
-	}
-	for i := range topups {
-		quota := int64(topups[i].Quota)
-		if quota <= 0 {
-			quota = legacyTopupQuota(&topups[i])
-		}
-		if quota <= 0 || common.QuotaPerUnit <= 0 {
-			continue
-		}
-		period := profitTrendPeriod(topups[i].CreatedAt, granularity)
-		if point := points[period]; point != nil {
-			point.IncomeCNY += float64(quota) / float64(common.QuotaPerUnit)
-		}
-	}
-
 	consumeLogs, channelSettings, err := loadProfitConsumeLogs(startTimestamp, endTimestamp)
 	if err != nil {
 		return nil, err
 	}
 	for i := range consumeLogs {
 		log := &consumeLogs[i]
+		period := profitTrendPeriod(log.CreatedAt, granularity)
+		if point := points[period]; point != nil {
+			point.IncomeCNY += consumeLocalChargeCNY(log)
+		}
 		settings, ok := channelSettings[log.ChannelId]
 		var settingsPointer *profitChannelSettings
 		if ok {
@@ -458,7 +422,6 @@ func GetProfitTrends(startTimestamp int64, endTimestamp int64, granularity strin
 		if !priced {
 			continue
 		}
-		period := profitTrendPeriod(log.CreatedAt, granularity)
 		if point := points[period]; point != nil {
 			point.ExpenseCNY += cost
 		}
@@ -467,103 +430,6 @@ func GetProfitTrends(startTimestamp int64, endTimestamp int64, granularity strin
 		point.NetCNY = point.IncomeCNY - point.ExpenseCNY
 	}
 	return &ProfitTrends{Granularity: granularity, Items: ordered}, nil
-}
-
-var leadingNumberPattern = regexp.MustCompile(`[-+]?\d[\d,]*\.?\d*`)
-
-func legacyTopupQuota(log *Log) int64 {
-	if log == nil {
-		return 0
-	}
-	var payload struct {
-		ContentParts []struct {
-			Key    string         `json:"key"`
-			Params map[string]any `json:"params"`
-		} `json:"content_parts"`
-	}
-	if common.UnmarshalJsonStr(log.Other, &payload) == nil {
-		for _, part := range payload.ContentParts {
-			if strings.HasPrefix(part.Key, "Subscription purchased") {
-				continue
-			}
-			if !strings.Contains(part.Key, "amount added") &&
-				!strings.HasPrefix(part.Key, "Topped up") {
-				continue
-			}
-			if value, ok := part.Params["quota"]; ok {
-				if quota := topupParamQuota(value); quota > 0 {
-					return quota
-				}
-			}
-		}
-	}
-	content := strings.TrimSpace(log.Content)
-	if content != "" {
-		var text string
-		if common.UnmarshalJsonStr(content, &text) == nil {
-			content = text
-		}
-		for _, marker := range []string{"充值金额:", "充值金额：", "amount added:"} {
-			index := strings.Index(content, marker)
-			if index < 0 {
-				continue
-			}
-			value := content[index+len(marker):]
-			if end := strings.IndexAny(value, "，,;；"); end >= 0 {
-				value = value[:end]
-			}
-			if quota := formattedQuotaValue(value); quota > 0 {
-				return quota
-			}
-		}
-	}
-	return 0
-}
-
-func topupParamQuota(value any) int64 {
-	switch typed := value.(type) {
-	case float64:
-		if typed > 0 && !math.IsNaN(typed) && !math.IsInf(typed, 0) {
-			return int64(common.QuotaRound(typed))
-		}
-	case string:
-		return formattedQuotaValue(typed)
-	}
-	return 0
-}
-
-func formattedQuotaValue(value string) int64 {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return 0
-	}
-	match := leadingNumberPattern.FindString(trimmed)
-	if match == "" {
-		return 0
-	}
-	number, err := strconv.ParseFloat(strings.ReplaceAll(match, ",", ""), 64)
-	if err != nil || number <= 0 || math.IsNaN(number) || math.IsInf(number, 0) {
-		return 0
-	}
-	lower := strings.ToLower(trimmed)
-	if strings.Contains(lower, "quota point") {
-		return int64(common.QuotaRound(number))
-	}
-	usd := number
-	switch {
-	case strings.Contains(trimmed, "¥"):
-		if operation_setting.USDExchangeRate > 0 {
-			usd = number / operation_setting.USDExchangeRate
-		}
-	case strings.Contains(trimmed, "＄"), strings.Contains(trimmed, "$"):
-		usd = number
-	default:
-		rate := operation_setting.GetGeneralSetting().CustomCurrencyExchangeRate
-		if rate > 0 {
-			usd = number / rate
-		}
-	}
-	return int64(common.QuotaRound(usd * float64(common.QuotaPerUnit)))
 }
 
 func validateUpstreamBillingEntry(entry UpstreamBillingEntry) error {

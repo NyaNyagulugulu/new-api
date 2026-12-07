@@ -27,8 +27,8 @@ import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getProfitSummary } from '@/features/dashboard/api'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
-import dayjs from '@/lib/dayjs'
 import { formatCNYAmount } from '@/lib/currency'
+import dayjs from '@/lib/dayjs'
 import { formatNumber } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -45,10 +45,10 @@ function defaultProfitRange(): { start: Date; end: Date } {
   }
 }
 
-function normalizeProfitRange(range: {
-  start?: Date
-  end?: Date
-}): { start: Date; end: Date } {
+function normalizeProfitRange(range: { start?: Date; end?: Date }): {
+  start: Date
+  end: Date
+} {
   if (range.start && range.end) {
     if (range.start <= range.end) {
       return { start: range.start, end: range.end }
@@ -134,7 +134,7 @@ export function ProfitabilityPanel() {
             </h3>
             <p className='text-muted-foreground mt-0.5 text-xs'>
               {t(
-                'Wallet top-ups minus synchronized upstream deductions, refreshed automatically.'
+                'Usage charges minus synchronized or estimated upstream deductions, refreshed automatically.'
               )}
             </p>
           </div>
@@ -166,15 +166,15 @@ export function ProfitabilityPanel() {
 
       <div className='grid gap-3 p-4 sm:grid-cols-3 sm:p-5'>
         <ProfitCard
-          title={t('Total income')}
+          title={t('Usage revenue')}
           value={data?.income_cny}
-          description={t('Wallet top-ups in the selected period')}
+          description={t('Usage charges in the selected period')}
           icon={TrendingUp}
           loading={query.isLoading}
           error={query.isError}
           details={[
             {
-              label: t('Top-up records'),
+              label: t('Charged requests'),
               value: data ? formatNumber(data.income_count) : '-',
             },
           ]}
@@ -182,23 +182,21 @@ export function ProfitabilityPanel() {
         <ProfitCard
           title={t('Upstream expense')}
           value={data?.expense_cny}
-          description={t('Synchronized New API upstream deductions')}
+          description={t('Synchronized or estimated upstream deductions')}
           icon={TrendingDown}
           loading={query.isLoading}
           error={query.isError}
           details={[
             {
               label: t('Priced requests'),
-              value: data
-                ? formatNumber(data.priced_consume_count)
-                : '-',
+              value: data ? formatNumber(data.priced_consume_count) : '-',
             },
           ]}
         />
         <ProfitCard
           title={t('Net income')}
           value={data?.net_cny}
-          description={t('Income after upstream deductions')}
+          description={t('Usage revenue after upstream deductions')}
           icon={ChartNoAxesCombined}
           loading={query.isLoading}
           error={query.isError}

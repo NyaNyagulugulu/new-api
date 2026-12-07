@@ -315,7 +315,7 @@ describe('overview setup guide', () => {
         name: 'Revenue and upstream cost',
       })
     ).toBeVisible()
-    expect(await screen.findByText('Total income')).toBeVisible()
+    expect(await screen.findByText('Usage revenue')).toBeVisible()
     expect(screen.getAllByText('Upstream expense').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Net income').length).toBeGreaterThan(0)
     expect(screen.getByText('Profit statistics')).toBeVisible()
