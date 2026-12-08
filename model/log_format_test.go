@@ -195,6 +195,13 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 							Quota:     500000,
 							CreatedAt: 100,
 						},
+						{
+							Type:                  LogTypeConsume,
+							ChannelId:             999,
+							UpstreamBillingStatus: UpstreamBillingStatusSynced,
+							UpstreamCostCNY:       5,
+							CreatedAt:             100,
+						},
 					}
 					require.NoError(t, db.Create(&logs).Error)
 
@@ -243,8 +250,8 @@ func TestUpstreamBillingPersistenceAndProfitSummary(t *testing.T) {
 					assert.InDelta(t, 1.25, summary.ExpenseCNY, 1e-12)
 					assert.InDelta(t, -0.25, summary.NetCNY, 1e-12)
 					assert.Equal(t, int64(1), summary.IncomeCount)
-					assert.Equal(t, int64(4), summary.TotalConsumeCount)
-					assert.Equal(t, int64(3), summary.PricedConsumeCount)
+					assert.Equal(t, int64(5), summary.TotalConsumeCount)
+					assert.Equal(t, int64(4), summary.PricedConsumeCount)
 					assert.Zero(t, summary.PendingConsumeCount)
 					assert.Equal(t, int64(1), summary.UnpricedConsumeCount)
 

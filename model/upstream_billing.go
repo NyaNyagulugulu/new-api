@@ -242,7 +242,7 @@ func consumeLocalChargeCNY(log *profitConsumeLog) float64 {
 
 func consumeCostCNY(log *profitConsumeLog, settings *profitChannelSettings) (float64, bool, bool, int64) {
 	isNewAPI := settings != nil && settings.ChannelType == constant.ChannelTypeNewAPI
-	if isNewAPI || (settings == nil && log.UpstreamBillingStatus != "") {
+	if isNewAPI {
 		switch log.UpstreamBillingStatus {
 		case UpstreamBillingStatusSynced:
 			return log.UpstreamCostCNY, true, false, log.UpstreamBillingSyncTime
@@ -252,6 +252,9 @@ func consumeCostCNY(log *profitConsumeLog, settings *profitChannelSettings) (flo
 			return 0, false, false, 0
 		}
 	}
+	// A deleted channel has no stored type. Its old upstream status may belong
+	// to a previous channel type, so use the default profit rate instead of
+	// treating the stale row as an exact New API charge.
 	profitRate := 100.0
 	if settings != nil {
 		profitRate = min(max(settings.ProfitRate, 0), 100)
