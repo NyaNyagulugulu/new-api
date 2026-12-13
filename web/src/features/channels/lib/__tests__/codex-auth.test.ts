@@ -45,9 +45,35 @@ describe('Codex auth.json import', () => {
     })
   })
 
+  test('accepts a flat Codex credential export', () => {
+    const channelKey = codexAuthFileToChannelKey(
+      JSON.stringify({
+        type: 'codex',
+        id_token: 'id-token',
+        access_token: 'access-token',
+        refresh_token: 'refresh-token',
+        account_id: 'account-id',
+        last_refresh: '2026-12-13T12:00:00Z',
+        email: 'user@example.com',
+        expired: '2026-12-23T12:00:00Z',
+      })
+    )
+
+    expect(JSON.parse(channelKey)).toEqual({
+      access_token: 'access-token',
+      account_id: 'account-id',
+      id_token: 'id-token',
+      refresh_token: 'refresh-token',
+      last_refresh: '2026-12-13T12:00:00Z',
+      email: 'user@example.com',
+      expired: '2026-12-23T12:00:00Z',
+      type: 'codex',
+    })
+  })
+
   test.each([
     ['invalid JSON', '{'],
-    ['missing tokens', '{}'],
+    ['an empty object', '{}'],
     ['missing access token', '{"tokens":{"account_id":"account-id"}}'],
     ['missing account ID', '{"tokens":{"access_token":"access-token"}}'],
   ])('rejects auth.json with %s', (_case, raw) => {

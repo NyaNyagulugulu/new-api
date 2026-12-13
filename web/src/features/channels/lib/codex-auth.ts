@@ -28,9 +28,9 @@ function readString(value: unknown): string {
 }
 
 /**
- * Convert Codex CLI's nested auth.json into the flat credential stored on a
- * Codex channel. The file stays in the browser; only the extracted credential
- * is submitted with the channel form.
+ * Normalize Codex CLI's nested auth.json or an already-flat credential export
+ * into the credential stored on a Codex channel. The file stays in the browser;
+ * only the extracted credential is submitted with the channel form.
  */
 export function codexAuthFileToChannelKey(raw: string): string {
   let parsed: unknown
@@ -42,12 +42,9 @@ export function codexAuthFileToChannelKey(raw: string): string {
   if (!isJsonObject(parsed)) {
     throw new Error('Codex auth.json must be a JSON object')
   }
-  if (!isJsonObject(parsed.tokens)) {
-    throw new Error('Codex auth.json is missing tokens')
-  }
-
-  const accessToken = readString(parsed.tokens.access_token)
-  const accountID = readString(parsed.tokens.account_id)
+  const tokenSource = isJsonObject(parsed.tokens) ? parsed.tokens : parsed
+  const accessToken = readString(tokenSource.access_token)
+  const accountID = readString(tokenSource.account_id)
   if (!accessToken || !accountID) {
     throw new Error(
       'Codex auth.json is missing tokens.access_token or tokens.account_id'
@@ -58,12 +55,19 @@ export function codexAuthFileToChannelKey(raw: string): string {
     access_token: accessToken,
     account_id: accountID,
   }
-  const idToken = readString(parsed.tokens.id_token)
-  const refreshToken = readString(parsed.tokens.refresh_token)
-  const lastRefresh = readString(parsed.last_refresh)
+  const idToken = readString(tokenSource.id_token)
+  const refreshToken = readString(tokenSource.refresh_token)
+  const lastRefresh =
+    readString(parsed.last_refresh) || readString(tokenSource.last_refresh)
+  const email = readString(parsed.email) || readString(tokenSource.email)
+  const expired = readString(parsed.expired) || readString(tokenSource.expired)
+  const type = readString(parsed.type) || readString(tokenSource.type)
   if (idToken) channelKey.id_token = idToken
   if (refreshToken) channelKey.refresh_token = refreshToken
   if (lastRefresh) channelKey.last_refresh = lastRefresh
+  if (email) channelKey.email = email
+  if (expired) channelKey.expired = expired
+  if (type) channelKey.type = type
 
   return JSON.stringify(channelKey)
 }
