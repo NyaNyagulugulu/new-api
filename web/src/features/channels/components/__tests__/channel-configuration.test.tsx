@@ -358,6 +358,55 @@ test('an unavailable default URL endpoint keeps the fallback placeholder and all
   expect(onInternalServerError).not.toHaveBeenCalled()
 })
 
+test('a Codex channel imports auth.json and saves its extracted credential', async () => {
+  editingChannel = {
+    ...editingChannel,
+    type: 57,
+    key: '',
+    models: 'gpt-5',
+  }
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = userEvent.setup()
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+
+  const fileInput = screen.getByLabelText('API Key *')
+  expect(fileInput).toHaveAttribute('type', 'file')
+  await user.upload(
+    fileInput,
+    new File(
+      [
+        JSON.stringify({
+          auth_mode: 'chatgpt',
+          OPENAI_API_KEY: null,
+          tokens: {
+            id_token: 'id-token',
+            access_token: 'access-token',
+            refresh_token: 'refresh-token',
+            account_id: 'account-id',
+          },
+          last_refresh: '2026-12-13T12:00:00Z',
+        }),
+      ],
+      'auth.json',
+      { type: 'application/json' }
+    )
+  )
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+
+  await waitFor(() => expect(put).toHaveBeenCalled())
+  const payload = put.mock.calls[0]?.[1] as { key: string }
+  expect(JSON.parse(payload.key)).toEqual({
+    access_token: 'access-token',
+    account_id: 'account-id',
+    id_token: 'id-token',
+    refresh_token: 'refresh-token',
+    last_refresh: '2026-12-13T12:00:00Z',
+  })
+})
+
 test('model mapping help opens on click, stays open after pointer exit, and closes without dismissing the channel', async () => {
   const user = userEvent.setup()
   render(<ConfigurationHarness currentRow={editingChannel} />)

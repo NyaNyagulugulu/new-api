@@ -588,7 +588,7 @@ export const TYPE_TO_KEY_PROMPT: Record<number, string> = {
   33: 'Format: Ak|Sk|Region',
   50: 'Format: AccessKey|SecretKey (or just ApiKey if upstream is New API)',
   51: 'Format: Access Key ID|Secret Access Key',
-  57: 'Paste Codex OAuth JSON credential (access_token / refresh_token / account_id)',
+  57: 'Upload Codex auth.json',
   64: 'Connect a GitHub account to create this channel credential',
   65: 'Paste an OpenCode Zen API key, or EMPTY to use the free models without one',
   59: 'Enter API key for this channel',
