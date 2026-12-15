@@ -970,9 +970,6 @@ export type CodexPoolAccount = {
   email: string
   expired: string
   valid: boolean
-  weight?: number
-  base_url?: string
-  proxy?: string
 }
 export type CodexPoolResponse = {
   success: boolean
@@ -1016,22 +1013,6 @@ export async function refreshCodexPoolAccount(id: number) {
   const res = await api.post(
     `/api/channel/pool/codex/${id}/refresh`,
     {},
-    channelActionConfig()
-  )
-  return res.data
-}
-
-export async function configureCodexPoolAccount(
-  id: number,
-  data: Partial<CodexPoolAccount> & {
-    weight?: number
-    base_url?: string
-    proxy?: string
-  }
-) {
-  const res = await api.put(
-    `/api/channel/pool/codex/${id}`,
-    data,
     channelActionConfig()
   )
   return res.data
