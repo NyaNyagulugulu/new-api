@@ -105,6 +105,15 @@ func OaiResponsesBufferedStreamHandler(c *gin.Context, info *relaycommon.RelayIn
 			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			break
 		}
+		if streamResp.Type == "error" {
+			var errorEvent struct {
+				Error *types.OpenAIError `json:"error"`
+			}
+			if err := common.UnmarshalJsonStr(data, &errorEvent); err == nil && errorEvent.Error != nil {
+				streamErr = types.WithOpenAIError(*errorEvent.Error, http.StatusServiceUnavailable)
+				break
+			}
+		}
 		usageAccumulator.Observe(&streamResp, common.StringToByteSlice(data))
 		accumulator.ProcessEvent(&streamResp)
 

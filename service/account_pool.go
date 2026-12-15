@@ -59,7 +59,7 @@ func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel
 	setting.HTTP2ConnectionShards = 1
 	_ = model.DB.Model(&model.Option{}).Where("key = ?", "codex_pool_proxy").Select("value").Scan(&setting.Proxy).Error
 	key.SetSetting(setting)
-	if strings.TrimSpace(key.GetBaseURL()) == "" {
+	if key.BaseURL == nil || strings.TrimSpace(*key.BaseURL) == "" {
 		baseURL := constant.GetChannelBaseURL(constant.ChannelTypeCodex)
 		key.BaseURL = &baseURL
 	}

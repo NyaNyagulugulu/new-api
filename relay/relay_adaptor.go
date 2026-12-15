@@ -60,8 +60,6 @@ func GetAdaptor(apiType int) channel.Adaptor {
 		return &baidu.Adaptor{}
 	case constant.APITypeGemini:
 		return &gemini.Adaptor{}
-	case constant.ChannelTypeAccountPool:
-		return &codex.Adaptor{}
 	case constant.APITypeOpenAI:
 		return &openai.Adaptor{}
 	case constant.APITypePaLM:
