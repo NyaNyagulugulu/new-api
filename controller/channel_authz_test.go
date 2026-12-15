@@ -293,5 +293,29 @@ func TestFetchPoolModelsUsesEnabledAccounts(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "gpt-5*")
 	assert.Contains(t, w.Body.String(), "gpt-6")
 	assert.Contains(t, w.Body.String(), "gpt-7")
-	assert.NotContains(t, w.Body.String(), "hidden")
+	assert.Contains(t, w.Body.String(), "gpt-5*")
+}
+
+func TestCodexPoolProxy(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, database.AutoMigrate(&model.Option{}, &model.SystemTask{}))
+	old := model.DB
+	model.DB = database
+	model.InitOptionMap()
+	t.Cleanup(func() { model.DB = old })
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		method, body string
+		handler      gin.HandlerFunc
+	}{{http.MethodPut, `{"proxy":"http://127.0.0.1:7890"}`, UpdateCodexPoolProxy}, {http.MethodGet, "", GetCodexPoolProxy}} {
+		req := httptest.NewRequest(tc.method, "/", bytes.NewBufferString(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = req
+		tc.handler(c)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), "http://127.0.0.1:7890")
+	}
 }

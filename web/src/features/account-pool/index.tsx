@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Gauge,
   Settings,
@@ -21,6 +21,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -28,6 +29,8 @@ import {
   deleteCodexPoolAccount,
   getCodexPoolAccounts,
   getCodexUsage,
+  getCodexPoolProxy,
+  updateCodexPoolProxy,
   refreshCodexPoolAccount,
   updateCodexPoolAccountStatus,
   type CodexPoolAccount,
@@ -190,6 +193,52 @@ function AccountRow(props: AccountRowProps) {
             <Trash2 />
           </Button>
         </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function PoolProxySettings() {
+  const { t } = useTranslation()
+  const query = useQuery({
+    queryKey: ['account-pool', 'proxy'],
+    queryFn: async () => requireServerSuccess(await getCodexPoolProxy()),
+  })
+  const [draft, setDraft] = useState<string | null>(null)
+  const proxy = draft ?? query.data?.data?.proxy ?? ''
+  const mutation = useMutation({
+    mutationFn: () => updateCodexPoolProxy(proxy),
+    onSuccess: () => {
+      setDraft(null)
+      toast.success(t('Save changes'))
+    },
+    onError: (error) => handleServerError(error),
+  })
+  return (
+    <Card>
+      <CardContent className='flex flex-wrap items-end gap-3 p-4'>
+        <div className='min-w-48 flex-1'>
+          <Label htmlFor='pool-proxy'>{t('Default proxy')}</Label>
+          <Input
+            id='pool-proxy'
+            className='mt-2'
+            value={proxy}
+            placeholder='http://127.0.0.1:7890'
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </div>
+        <Button
+          variant='outline'
+          disabled={mutation.isPending || query.isLoading}
+          onClick={() => mutation.mutate()}
+        >
+          {t('Save changes')}
+        </Button>
+        <p className='text-muted-foreground w-full text-xs'>
+          {t(
+            'Used when a Codex account or Account Pool channel has no proxy configured.'
+          )}
+        </p>
       </CardContent>
     </Card>
   )
@@ -394,6 +443,7 @@ export function AccountPool() {
             </Card>
           ) : (
             <>
+              <PoolProxySettings />
               <div className='grid grid-cols-2 gap-3 md:grid-cols-4'>
                 {[
                   [t('Total'), accounts.length],

@@ -371,3 +371,34 @@ func RefreshCodexAccount(c *gin.Context) {
 	}
 	common.ApiSuccess(c, gin.H{"email": key.Email, "expired": key.Expired})
 }
+
+const codexPoolProxyOption = "codex_pool_proxy"
+
+func GetCodexPoolProxy(c *gin.Context) {
+	value := ""
+	if err := model.DB.Model(&model.Option{}).Where("key = ?", codexPoolProxyOption).Select("value").Scan(&value).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	common.ApiSuccess(c, gin.H{"proxy": value})
+}
+func UpdateCodexPoolProxy(c *gin.Context) {
+	var req struct {
+		Proxy string `json:"proxy"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if _, err := service.NormalizeProxyURL(strings.TrimSpace(req.Proxy)); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.UpdateOption(codexPoolProxyOption, strings.TrimSpace(req.Proxy)); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	common.ApiSuccess(c, gin.H{"proxy": strings.TrimSpace(req.Proxy)})
+}

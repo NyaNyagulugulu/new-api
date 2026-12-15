@@ -1037,3 +1037,22 @@ export async function configureCodexPoolAccount(
   )
   return res.data
 }
+
+export async function getCodexPoolProxy(): Promise<{
+  success: boolean
+  data?: { proxy: string }
+}> {
+  const res = await api.get(
+    '/api/channel/pool/codex/proxy',
+    channelActionConfig({ disableDuplicate: true })
+  )
+  return res.data
+}
+export async function updateCodexPoolProxy(proxy: string) {
+  const res = await api.put(
+    '/api/channel/pool/codex/proxy',
+    { proxy },
+    channelActionConfig()
+  )
+  return res.data
+}

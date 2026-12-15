@@ -44,6 +44,11 @@ func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel
 		return nil, err
 	}
 	setting := channel.GetSetting()
+	if setting.Proxy == "" {
+		proxy := ""
+		_ = model.DB.Model(&model.Option{}).Where("key = ?", "codex_pool_proxy").Select("value").Scan(&proxy).Error
+		setting.Proxy = proxy
+	}
 	key.SetSetting(setting)
 	return key, nil
 }

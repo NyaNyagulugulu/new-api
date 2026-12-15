@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/channel/codex"
 	"github.com/QuantumNous/new-api/relay/channel/ollama"
 	"github.com/QuantumNous/new-api/relay/channel/opencode"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -1727,11 +1728,14 @@ func FetchModels(c *gin.Context) {
 
 	if req.Type == constant.ChannelTypeAccountPool {
 		var accounts []model.Channel
-		if err := model.DB.Model(&model.Channel{}).Select("models").Where("type = ? AND status = ?", constant.ChannelTypeCodex, common.ChannelStatusEnabled).Find(&accounts).Error; err != nil {
+		if err := model.DB.Model(&model.Channel{}).Select("models").Where("type = ?", constant.ChannelTypeCodex).Find(&accounts).Error; err != nil {
 			common.ApiError(c, err)
 			return
 		}
-		models, seen := []string{}, map[string]bool{}
+		models, seen := append([]string{}, codex.ModelList...), map[string]bool{}
+		for _, name := range models {
+			seen[name] = true
+		}
 		for _, account := range accounts {
 			for _, name := range account.GetModels() {
 				name = strings.TrimSpace(name)
