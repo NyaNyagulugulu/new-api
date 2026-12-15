@@ -200,7 +200,7 @@ func ListCodexAccounts(c *gin.Context) {
 				email, _ = service.ExtractEmailFromJWT(key.AccessToken)
 			}
 		}
-		items = append(items, gin.H{"id": row.Id, "type": row.Type, "name": row.Name, "test_model": row.TestModel, "status": row.Status, "priority": row.GetPriority(), "group": row.Group, "models": row.Models, "email": email, "expired": expired, "valid": valid})
+		items = append(items, gin.H{"id": row.Id, "type": row.Type, "name": row.Name, "test_model": row.TestModel, "status": row.Status, "priority": row.GetPriority(), "weight": row.GetWeight(), "base_url": row.GetBaseURL(), "proxy": row.GetSetting().Proxy, "group": row.Group, "models": row.Models, "email": email, "expired": expired, "valid": valid})
 	}
 	common.ApiSuccess(c, gin.H{"items": items, "total": total})
 }
@@ -274,7 +274,15 @@ func UpdateCodexAccount(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Status *int `json:"status"`
+		Status    *int    `json:"status"`
+		Name      *string `json:"name"`
+		Models    *string `json:"models"`
+		Group     *string `json:"group"`
+		Priority  *int64  `json:"priority"`
+		Weight    *uint   `json:"weight"`
+		BaseURL   *string `json:"base_url"`
+		Proxy     *string `json:"proxy"`
+		TestModel *string `json:"test_model"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.ApiError(c, err)
@@ -288,6 +296,44 @@ func UpdateCodexAccount(c *gin.Context) {
 		}
 	} else if req.Status != nil {
 		common.ApiError(c, fmt.Errorf("invalid account status"))
+		return
+	}
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		ch.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Models != nil {
+		ch.Models = *req.Models
+	}
+	if req.Group != nil && strings.TrimSpace(*req.Group) != "" {
+		ch.Group = strings.TrimSpace(*req.Group)
+	}
+	if req.Priority != nil {
+		ch.Priority = req.Priority
+	}
+	if req.Weight != nil {
+		ch.Weight = req.Weight
+	}
+	if req.BaseURL != nil {
+		value := strings.TrimSpace(*req.BaseURL)
+		ch.BaseURL = &value
+	}
+	if req.TestModel != nil {
+		value := strings.TrimSpace(*req.TestModel)
+		ch.TestModel = &value
+	}
+	if req.Proxy != nil {
+		setting := ch.GetSetting()
+		setting.Proxy = strings.TrimSpace(*req.Proxy)
+		encoded, err := common.Marshal(setting)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		value := string(encoded)
+		ch.Setting = &value
+	}
+	if err := ch.Update(); err != nil {
+		common.ApiError(c, err)
 		return
 	}
 	model.InitChannelCache()

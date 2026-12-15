@@ -1,5 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Gauge, Power, PowerOff, RefreshCw, Trash2, Upload } from 'lucide-react'
+import {
+  Gauge,
+  Settings,
+  Power,
+  PowerOff,
+  RefreshCw,
+  Trash2,
+  Upload,
+} from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -28,6 +36,8 @@ import { CodexUsageDialog } from '@/features/channels/components/dialogs/codex-u
 import { codexAuthFileToChannelKey } from '@/features/channels/lib/codex-auth'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
+
+import { AccountSettings } from './account-settings'
 
 const EMPTY_ACCOUNTS: CodexPoolAccount[] = []
 
@@ -93,6 +103,7 @@ type AccountRowProps = {
   onToggle: () => void
   onDelete: () => void
   onUsage: () => void
+  onSettings: () => void
   busy: boolean
 }
 
@@ -138,6 +149,22 @@ function AccountRow(props: AccountRowProps) {
           <Button
             variant='ghost'
             size='icon-sm'
+            onClick={props.onSettings}
+            aria-label={t('Account settings')}
+          >
+            <Settings />
+          </Button>
+          <Button
+            variant='ghost'
+            size='icon-sm'
+            onClick={props.onSettings}
+            aria-label={t('Account settings')}
+          >
+            <Settings />
+          </Button>
+          <Button
+            variant='ghost'
+            size='icon-sm'
             onClick={props.onRefresh}
             disabled={props.busy}
             aria-label={t('Refresh')}
@@ -176,6 +203,9 @@ export function AccountPool() {
   const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState<number | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CodexPoolAccount | null>(
+    null
+  )
+  const [settingsTarget, setSettingsTarget] = useState<CodexPoolAccount | null>(
     null
   )
   const [usageTarget, setUsageTarget] = useState<CodexPoolAccount | null>(null)
@@ -311,6 +341,7 @@ export function AccountPool() {
             }
             onDelete={() => setDeleteTarget(account)}
             onUsage={() => void showUsage(account)}
+            onSettings={() => setSettingsTarget(account)}
           />
         ))}
       </div>
@@ -403,6 +434,12 @@ export function AccountPool() {
           void action(id, () => deleteCodexPoolAccount(id))
         }}
       />
+      {settingsTarget && (
+        <AccountSettings
+          account={settingsTarget}
+          onClose={() => setSettingsTarget(null)}
+        />
+      )}
       <CodexUsageDialog
         open={usageTarget !== null}
         onOpenChange={(open) => !open && setUsageTarget(null)}
