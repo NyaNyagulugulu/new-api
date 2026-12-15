@@ -55,11 +55,6 @@ func registerChannelRoutes(apiRouter *gin.RouterGroup) {
 }
 
 var channelPermissionRoutes = []permissionRoute{
-	{method: http.MethodGet, path: "/pool/codex", permission: authz.ChannelRead, handler: controller.ListCodexAccounts},
-	{method: http.MethodPost, path: "/pool/codex", permission: authz.ChannelSensitiveWrite, handler: controller.CreateCodexAccount},
-	{method: http.MethodPut, path: "/pool/codex/:id", permission: authz.ChannelSensitiveWrite, handler: controller.UpdateCodexAccount},
-	{method: http.MethodDelete, path: "/pool/codex/:id", permission: authz.ChannelSensitiveWrite, handler: controller.DeleteCodexAccount},
-	{method: http.MethodPost, path: "/pool/codex/:id/refresh", permission: authz.ChannelSensitiveWrite, handler: controller.RefreshCodexAccount},
 	{method: http.MethodGet, path: "/priority/order", permission: authz.ChannelRead, handler: controller.GetChannelPriorityOrder},
 	{method: http.MethodPost, path: "/priority/reorder", permission: authz.ChannelWrite, handler: controller.ReorderChannelPriority},
 	{method: http.MethodGet, path: "/", permission: authz.ChannelRead, handler: controller.GetAllChannels},

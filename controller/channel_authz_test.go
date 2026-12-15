@@ -2,15 +2,8 @@ package controller
 
 import (
 	"bytes"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/glebarez/sqlite"
-	"gorm.io/driver/mysql"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/schema"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -207,68 +200,5 @@ func TestChannelFieldsAreClassified(t *testing.T) {
 	for _, name := range collect(reflect.TypeFor[PatchChannel]()) {
 		assert.Truef(t, classified(name),
 			"channel field %q is not classified; add it to channelSensitiveFields, channelNonSensitiveFields, channelOperationalFields, or channelReadOnlyFields in channel_authz.go", name)
-	}
-}
-
-func TestCodexAccountPool(t *testing.T) {
-	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
-		t.Run(dialect, func(t *testing.T) {
-			var driver gorm.Dialector = sqlite.Open(":memory:")
-			if dialect != "sqlite" {
-				dsn := os.Getenv("TEST_" + strings.ToUpper(dialect) + "_DSN")
-				if dsn == "" {
-					t.Skip("test database not configured")
-				}
-				if dialect == "mysql" {
-					driver = mysql.Open(dsn)
-				} else {
-					driver = postgres.Open(dsn)
-				}
-			}
-			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: "pool_test_"}})
-			require.NoError(t, err)
-			sqlDB, err := db.DB()
-			require.NoError(t, err)
-			sqlDB.SetMaxOpenConns(1)
-			old := model.DB
-			model.DB = db
-			t.Cleanup(func() {
-				model.DB = old
-				defer sqlDB.Close()
-				require.NoError(t, db.Migrator().DropTable(&model.Channel{}, &model.SystemTask{}))
-			})
-			require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.SystemTask{}))
-			var version string
-			query := "SELECT version()"
-			if dialect == "sqlite" {
-				query = "SELECT sqlite_version()"
-			}
-			require.NoError(t, db.Raw(query).Scan(&version).Error)
-			t.Log(version)
-			channels := []model.Channel{{Name: "regular", Type: 1, Key: "private", Status: 2}, {Name: "account", Type: constant.ChannelTypeCodex, Status: 2, Key: `{"account_id":"acct","access_token":"secret","refresh_token":"private","id_token":"x.eyJlbWFpbCI6ImFAZXhhbXBsZS5jb20ifQ.x"}`}, {Name: "bad", Type: constant.ChannelTypeCodex, Key: "broken"}}
-			require.NoError(t, db.Create(&channels).Error)
-			for _, tc := range []struct {
-				handler            gin.HandlerFunc
-				expected, excluded string
-			}{{ListCodexAccounts, "a@example.com", "regular"}, {GetAllChannels, "regular", `"account"`}} {
-				w := httptest.NewRecorder()
-				c, _ := gin.CreateTestContext(w)
-				c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-				tc.handler(c)
-				require.Equal(t, http.StatusOK, w.Code)
-				body := w.Body.String()
-				assert.Contains(t, body, tc.expected)
-				assert.NotContains(t, body, tc.excluded)
-				assert.NotContains(t, body, "secret")
-				assert.NotContains(t, body, "private")
-				assert.NotContains(t, body, "id_token")
-			}
-			count, err := model.DeleteDisabledChannel()
-			require.NoError(t, err)
-			assert.EqualValues(t, 1, count)
-			var saved model.Channel
-			require.NoError(t, db.First(&saved, channels[1].Id).Error)
-			assert.Equal(t, channels[1].Key, saved.Key)
-		})
 	}
 }

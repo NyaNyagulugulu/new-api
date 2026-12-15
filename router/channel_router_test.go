@@ -14,7 +14,6 @@ import (
 )
 
 func TestChannelDefaultBaseURLsRequireReadPermission(t *testing.T) {
-	assertChannelRoutePermission(t, http.MethodGet, "/pool/codex", authz.ChannelRead, controller.ListCodexAccounts)
 	assertChannelRoutePermission(t, http.MethodGet, "/default_base_urls", authz.ChannelRead, controller.GetChannelDefaultBaseURLs)
 
 	gin.SetMode(gin.TestMode)
