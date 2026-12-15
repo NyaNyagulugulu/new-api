@@ -170,6 +170,26 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	defer service.CloseResponseBodyGracefully(resp)
 
 	accumulator := service.NewResponsesUsageAccumulator(info)
+	type bufferedResponseEvent struct {
+		response dto.ResponsesStreamResponse
+		data     string
+	}
+	var (
+		buffered   []bufferedResponseEvent
+		wroteEvent bool
+		streamErr  *types.NewAPIError
+	)
+	retryBeforeOutput := info.GetChannelType() == constant.ChannelTypeCodex
+	flushBuffered := func() error {
+		for _, event := range buffered {
+			if err := helper.ResponseChunkData(c, event.response, event.data); err != nil {
+				return err
+			}
+			wroteEvent = true
+		}
+		buffered = nil
+		return nil
+	}
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 
@@ -184,9 +204,12 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			data = string(rewriteSGLangResponsesCreatedAt(info, []byte(data), "response.created_at", streamResponse.Response.CreatedAt))
 		}
 		accumulator.Observe(&streamResponse, common.StringToByteSlice(data))
-		if err := helper.ResponseChunkData(c, streamResponse, data); err != nil {
-			sr.Stop(err)
-			return
+		switch streamResponse.Type {
+		case "response.created", "response.in_progress", "response.queued", "response.metadata":
+			if retryBeforeOutput {
+				buffered = append(buffered, bufferedResponseEvent{response: streamResponse, data: data})
+				return
+			}
 		}
 		if streamResponse.Type == "error" || streamResponse.Type == "response.failed" || streamResponse.Type == "response.error" {
 			message := streamResponse.Message
@@ -218,13 +241,36 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			if message == "" {
 				message = "responses stream error: " + streamResponse.Type
 			}
+			streamErr = types.WithOpenAIError(types.OpenAIError{
+				Message: message,
+				Type:    errorType,
+				Code:    code,
+			}, http.StatusServiceUnavailable)
+			if !retryBeforeOutput || wroteEvent {
+				if err := helper.ResponseChunkData(c, streamResponse, data); err != nil {
+					sr.Stop(err)
+					return
+				}
+				wroteEvent = true
+			}
 			sr.Stop(types.WithOpenAIError(types.OpenAIError{
 				Message: types.UpstreamFailureMessage,
 				Type:    errorType,
 				Code:    code,
-			}, http.StatusInternalServerError))
+			}, http.StatusServiceUnavailable))
 			return
 		}
+		if retryBeforeOutput && !wroteEvent {
+			if err := flushBuffered(); err != nil {
+				sr.Stop(err)
+				return
+			}
+		}
+		if err := helper.ResponseChunkData(c, streamResponse, data); err != nil {
+			sr.Stop(err)
+			return
+		}
+		wroteEvent = true
 		if (streamResponse.Type == "response.completed" || streamResponse.Type == "response.done") &&
 			streamResponse.Response != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted) {
 			sr.Done()
@@ -233,6 +279,13 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, info.StreamStatus)
 	info.StreamStatus.RequireTerminal()
+	if retryBeforeOutput && streamErr != nil && !wroteEvent {
+		return nil, streamErr
+	}
+	if retryBeforeOutput && !wroteEvent && streamErr == nil &&
+		info.StreamStatus.EndReason == relaycommon.StreamEndReasonEOF && !info.StreamStatus.HasErrors() {
+		return nil, types.NewError(fmt.Errorf("upstream stream ended before response output"), types.ErrorCodeBadResponse)
+	}
 	return accumulator.Finish(), nil
 }
 
