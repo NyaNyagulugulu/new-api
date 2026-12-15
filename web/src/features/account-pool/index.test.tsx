@@ -153,8 +153,7 @@ test('account actions open their dialogs', async () => {
   await waitFor(() =>
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   )
-  await user.click(
-    screen.getAllByRole('button', { name: 'Account settings' })[0]
-  )
-  expect(await screen.findByDisplayValue('Legacy')).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Account settings' })
+  ).not.toBeInTheDocument()
 })
