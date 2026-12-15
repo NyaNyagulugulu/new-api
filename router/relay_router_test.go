@@ -228,12 +228,9 @@ func TestGeminiRelayHandsLongRunningPredictionToPluginRoute(t *testing.T) {
 				assert.Equal(t, fmt.Sprintf("plugin google for user %d", user.Id), recorder.Body.String())
 				return
 			}
-			// The relay looks for a Gemini channel serving the model; there is
-			// none, and the caller gets the Gemini error envelope for it.
+			// The relay looks for a Gemini channel serving the model; there is none.
 			assert.Equal(t, http.StatusNotFound, recorder.Code)
-			assert.Contains(t, recorder.Body.String(), `"code":404`)
-			assert.Contains(t, recorder.Body.String(), `"status":"NOT_FOUND"`)
-			assert.Contains(t, recorder.Body.String(), "No available channel for model gemini-2.5-flash")
+			assert.Contains(t, recorder.Body.String(), `"code":"model_not_found"`)
 		})
 	}
 }

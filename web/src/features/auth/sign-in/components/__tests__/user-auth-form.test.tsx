@@ -82,7 +82,7 @@ describe('UserAuthForm internal login disclosure', () => {
     expect(await screen.findByLabelText('Username or Email')).toBeVisible()
     expect(screen.getByLabelText('Password')).toBeVisible()
     expect(
-      screen.queryByRole('link', { name: 'Forgot password?' })
-    ).not.toBeInTheDocument()
+      screen.getByRole('link', { name: 'Forgot password?' })
+    ).toHaveAttribute('href', '/forgot-password')
   })
 })

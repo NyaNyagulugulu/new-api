@@ -256,7 +256,8 @@ func TestOaiResponsesStreamHandlerStopsOnUpstreamErrorEvent(t *testing.T) {
 	assert.Equal(t, string(relaycommon.ResponseOutcomeFailed), info.StreamStatus.ResponseOutcome())
 	assert.True(t, info.StreamStatus.HasErrors())
 	require.Error(t, info.StreamStatus.EndError)
-	assert.Contains(t, info.StreamStatus.EndError.Error(), "Our servers are currently overloaded")
+	assert.NotContains(t, info.StreamStatus.EndError.Error(), "Our servers are currently overloaded")
+	assert.Contains(t, info.StreamStatus.EndError.Error(), types.UpstreamFailureMessage)
 	assert.Contains(t, writer.Body.String(), "server_is_overloaded")
 
 	log := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 1, 0, 1).Snapshot()["stream_status"].(map[string]any)

@@ -1577,7 +1577,7 @@ func TestPluginConverterEndpointsBillLikeAdvancedCustom(t *testing.T) {
 			standard: `{"id":"resp_1","object":"response.compaction","created_at":1730000000,"output":[],"usage":{"input_tokens":1000,"output_tokens":200,"total_tokens":1200}}`},
 		"alpha search": {path: "/v1/alpha/search", body: `{"model":"` + relayTestModel + `","query":"weather"}`, standard: `{"results":[{"title":"Weather","url":"https://w.example"}]}`},
 		"deepseek tools search": {path: "/v1/tools/search", body: `{"query":"weather"}`, model: constant.DeepSeekSearchModel,
-			standard: `{"results":[{"title":"Weather","url":"https://w.example"}]}`},
+			standard: `{"results":[{"title":"Weather","url":"https://w.example"}]}`, unbilled: true},
 		"speech stream": {path: "/v1/audio/speech", body: `{"model":"` + relayTestModel + `","input":"hello there","voice":"alloy","stream_format":"sse"}`, standard: speech, stream: true},
 	} {
 		t.Run(name, func(t *testing.T) {

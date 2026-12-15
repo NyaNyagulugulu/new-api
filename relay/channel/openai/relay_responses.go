@@ -219,7 +219,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				message = "responses stream error: " + streamResponse.Type
 			}
 			sr.Stop(types.WithOpenAIError(types.OpenAIError{
-				Message: message,
+				Message: types.UpstreamFailureMessage,
 				Type:    errorType,
 				Code:    code,
 			}, http.StatusInternalServerError))

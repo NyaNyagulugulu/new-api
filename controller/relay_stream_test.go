@@ -283,13 +283,10 @@ func TestRelayStreamErrorAfterKeepAlive(t *testing.T) {
 			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, "https://provider.example")
 			common.SetContextKey(c, constant.ContextKeyUpstreamRequestOrigin, "https://provider.example")
 			apiError := types.NewErrorWithStatusCode(errors.New("upstream rejected input at https://provider.example/v1/messages"), types.ErrorCodeBadResponseStatusCode, http.StatusBadRequest)
-			writeRelayStreamError(c, format, apiError)
+			helper.StreamErrorData(c, format, apiError)
 			require.Equal(t, http.StatusOK, recorder.Code)
 			require.Equal(t, "text/event-stream", recorder.Header().Get("Content-Type"))
-			// The caller only learns that the upstream failed: the detail stays in
-			// the gateway log.
-			require.Contains(t, recorder.Body.String(), types.UpstreamFailureMessage)
-			require.NotContains(t, recorder.Body.String(), "upstream rejected input")
+			require.Contains(t, recorder.Body.String(), "upstream rejected input")
 			require.NotContains(t, recorder.Body.String(), "provider.example")
 			status, ok := common.GetContextKeyType[*relaycommon.StreamStatus](c, constant.ContextKeyResponseStreamStatus)
 			require.True(t, ok)
@@ -299,15 +296,7 @@ func TestRelayStreamErrorAfterKeepAlive(t *testing.T) {
 			case types.RelayFormatClaude:
 				require.Contains(t, recorder.Body.String(), "event: error\n")
 			case types.RelayFormatOpenAIResponses:
-				// The Responses stream carries a flat error event and never the
-				// chat-completions envelope or its [DONE] sentinel.
-				require.Contains(t, recorder.Body.String(), "event: error\n")
-				require.Contains(t, recorder.Body.String(), `"type":"error"`)
-				// The upstream answered 400: the caller keeps that status as a
-				// code so it can classify the failure, but not the provider text.
-				require.Contains(t, recorder.Body.String(), `"code":"400"`)
-				require.NotContains(t, recorder.Body.String(), `"error":{`)
-				require.NotContains(t, recorder.Body.String(), "[DONE]")
+				require.Contains(t, recorder.Body.String(), "data: [DONE]")
 			default:
 				require.Contains(t, recorder.Body.String(), "data: [DONE]")
 			}

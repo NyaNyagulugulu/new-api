@@ -30,6 +30,10 @@ export function ForgotPassword() {
   const { status } = useStatus()
   const registration = getRegistrationAvailability(status)
   const registrationEnabled = registration.local || registration.oauth
+  const passwordLoginEnabled =
+    status?.password_login_enabled ??
+    status?.data?.password_login_enabled ??
+    true
   return (
     <AuthLayout>
       <div className='w-full space-y-8'>
@@ -38,9 +42,11 @@ export function ForgotPassword() {
             {t('Forgot password')}
           </h2>
           <p className='text-muted-foreground text-left text-sm sm:text-base'>
-            {t(
-              'Enter your registered email and we will send you a link to reset your password.'
-            )}
+            {passwordLoginEnabled
+              ? t(
+                  'Enter your registered email and we will send you a link to reset your password.'
+                )
+              : t('Password login has been disabled by administrator')}
           </p>
           {registrationEnabled && (
             <p className='text-muted-foreground text-left text-sm sm:text-base'>
@@ -56,7 +62,7 @@ export function ForgotPassword() {
           )}
         </div>
 
-        <ForgotPasswordForm className='space-y-0' />
+        {passwordLoginEnabled && <ForgotPasswordForm className='space-y-0' />}
       </div>
     </AuthLayout>
   )
