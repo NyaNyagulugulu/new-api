@@ -324,3 +324,7 @@ func TestAccountPoolChannelNeedsNoKey(t *testing.T) {
 	channel := &model.Channel{Type: constant.ChannelTypeAccountPool, Name: "pool", Models: "gpt-5.4", Group: "default"}
 	require.NoError(t, validateChannel(channel, true))
 }
+
+func TestAccountPoolTestUsesResponsesEndpoint(t *testing.T) {
+	assert.Equal(t, string(constant.EndpointTypeOpenAIResponse), normalizeChannelTestEndpoint(&model.Channel{Type: constant.ChannelTypeAccountPool}, ""))
+}

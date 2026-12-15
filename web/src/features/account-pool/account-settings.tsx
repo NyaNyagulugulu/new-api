@@ -30,7 +30,6 @@ export function AccountSettings(props: {
     models: props.account.models,
     priority: props.account.priority,
     weight: props.account.weight || 0,
-    proxy: props.account.proxy || '',
     test_model: props.account.test_model || '',
   }))
   const mutation = useMutation({
@@ -91,12 +90,6 @@ export function AccountSettings(props: {
               onChange={(e) =>
                 setForm({ ...form, weight: Number(e.target.value) })
               }
-            />
-          </Field>
-          <Field label={t('Proxy')}>
-            <Input
-              value={form.proxy}
-              onChange={(e) => setForm({ ...form, proxy: e.target.value })}
             />
           </Field>
           <Field label={t('Test Model')}>

@@ -170,14 +170,6 @@ function AccountRow(props: AccountRowProps) {
           <Button
             variant='ghost'
             size='icon-sm'
-            onClick={props.onSettings}
-            aria-label={t('Account settings')}
-          >
-            <Settings />
-          </Button>
-          <Button
-            variant='ghost'
-            size='icon-sm'
             onClick={props.onRefresh}
             disabled={props.busy}
             aria-label={t('Refresh')}

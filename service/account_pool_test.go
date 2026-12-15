@@ -63,3 +63,19 @@ func TestSelectPoolAccountUsesCodexDefaultBaseURL(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://chatgpt.com", account.GetBaseURL())
 }
+
+func TestSelectPoolAccountUsesGlobalProxy(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Option{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+	setting := `{"proxy":"http://account.invalid:7890"}`
+	priority := int64(1)
+	require.NoError(t, db.Create(&model.Channel{Type: constant.ChannelTypeCodex, Key: "secret", Status: 1, Models: "gpt-5*", Setting: &setting, Priority: &priority}).Error)
+	require.NoError(t, db.Create(&model.Option{Key: "codex_pool_proxy", Value: "http://global.invalid:7890"}).Error)
+	account, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "gpt-5.4")
+	require.NoError(t, err)
+	require.Equal(t, "http://global.invalid:7890", account.GetSetting().Proxy)
+}
