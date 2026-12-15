@@ -96,7 +96,6 @@ export const CHANNEL_TYPES = {
   54: 'Doubao',
   55: 'Sora',
   56: 'Replicate',
-  57: 'ChatGPT Subscription (Codex)',
   58: 'Advanced Custom',
   59: 'Sub2API',
   60: 'New API',
@@ -105,6 +104,7 @@ export const CHANNEL_TYPES = {
   63: 'SGLang',
   64: 'GitHub Copilot',
   65: 'OpenCode',
+  66: 'Account Pool',
 } as const
 
 export type ChannelProviderPresentation = {
@@ -173,7 +173,6 @@ export const CHANNEL_PROVIDER_PRESENTATION: Partial<
   },
   55: { descriptionKey: 'Connect to OpenAI Sora video generation services' },
   56: { descriptionKey: 'Access hosted model predictions through Replicate' },
-  57: { descriptionKey: 'Access Codex using ChatGPT subscription credentials' },
   64: {
     descriptionKey:
       'Connect a GitHub Copilot account through the official GitHub Copilot CLI',
@@ -194,6 +193,7 @@ export const CHANNEL_PROVIDER_PRESENTATION: Partial<
     descriptionKey:
       'Connect to New API model services with support for multiple task plugins',
   },
+  66: { descriptionKey: 'Route selected models through an account pool' },
   62: { descriptionKey: 'Connect to self-hosted models served by vLLM' },
   63: { descriptionKey: 'Connect to self-hosted models served by SGLang' },
 } satisfies Record<
@@ -203,8 +203,8 @@ export const CHANNEL_PROVIDER_PRESENTATION: Partial<
 
 const CHANNEL_TYPE_DISPLAY_ORDER: number[] = [
   1, 14, 24, 33, 43, 3, 41, 17, 45, 25, 26, 23, 48, 60, 58, 59, 61, 42, 34, 20,
-  4, 62, 40, 27, 15, 46, 18, 31, 35, 49, 19, 47, 37, 38, 39, 11, 8, 57, 64, 65,
-  22, 21, 44, 2, 5, 36, 50, 51, 52, 53, 54, 55, 56,
+  4, 62, 66, 40, 27, 15, 46, 18, 31, 35, 49, 19, 47, 37, 38, 39, 11, 8, 57, 64,
+  65, 22, 21, 44, 2, 5, 36, 50, 51, 52, 53, 54, 55, 56,
 ]
 
 export const CHANNEL_TYPE_OPTIONS: { value: number; label: string }[] = (() => {
@@ -536,7 +536,7 @@ export const MODEL_FETCHABLE_TYPES = new Set([
   45,
   47,
   48,
-  57,
+  66,
   58,
   59,
   60,
@@ -551,7 +551,7 @@ export const MODEL_FETCHABLE_TYPES = new Set([
 export const FIELD_PASSTHROUGH_TYPES = new Set([
   1,
   14,
-  57,
+  66,
   58,
   59,
   CHANNEL_TYPE_NEW_API,

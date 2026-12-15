@@ -26,6 +26,7 @@ func AlphaSearchHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError
 	case constant.ChannelTypeSub2API,
 		constant.ChannelTypeNewAPI,
 		constant.ChannelTypeCodex,
+		constant.ChannelTypeAccountPool,
 		constant.ChannelTypeAdvancedCustom:
 	default:
 		// Provider plugin channels serve the paths of their relay routes.

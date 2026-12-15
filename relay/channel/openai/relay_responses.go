@@ -179,7 +179,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		wroteEvent bool
 		streamErr  *types.NewAPIError
 	)
-	retryBeforeOutput := info.GetChannelType() == constant.ChannelTypeCodex
+	retryBeforeOutput := info.GetChannelType() == constant.ChannelTypeCodex || info.GetChannelType() == constant.ChannelTypeAccountPool
 	flushBuffered := func() error {
 		for _, event := range buffered {
 			if err := helper.ResponseChunkData(c, event.response, event.data); err != nil {

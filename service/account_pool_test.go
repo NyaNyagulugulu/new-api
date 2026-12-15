@@ -1,0 +1,31 @@
+package service
+
+import (
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"testing"
+)
+
+func TestSelectPoolAccount(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+	priority := int64(10)
+	setting := "{\"pool_group\":\"default\"}"
+	base := "https://chatgpt.com/backend-api/codex"
+	require.NoError(t, db.Create(&model.Channel{Type: constant.ChannelTypeCodex, Key: "secret", BaseURL: &base, Status: 1, Priority: &priority, Models: "gpt-5*", Setting: &setting}).Error)
+	pool := &model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}
+	account, err := SelectPoolAccount(pool, "gpt-5.4")
+	require.NoError(t, err)
+	require.Equal(t, "secret", account.Key)
+	require.Equal(t, dto.ChannelSettings{PoolGroup: "default"}, account.GetSetting())
+	_, err = SelectPoolAccount(pool, "claude")
+	require.Error(t, err)
+}

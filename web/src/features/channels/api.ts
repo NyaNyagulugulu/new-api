@@ -966,6 +966,7 @@ export type CodexPoolAccount = {
   status: number
   priority: number
   group: string
+  pool_group?: string
   models: string
   email: string
   expired: string

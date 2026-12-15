@@ -127,3 +127,16 @@ describe('account pool', () => {
     expect(document.body.textContent).not.toContain('secret')
   })
 })
+
+test('Account Pool channel preserves the selected pool group in its setting payload', async () => {
+  const { buildSettingJSON } =
+    await import('@/features/channels/lib/channel-form')
+  const { CHANNEL_FORM_DEFAULT_VALUES } =
+    await import('@/features/channels/lib/channel-form')
+  const setting = buildSettingJSON({
+    ...CHANNEL_FORM_DEFAULT_VALUES,
+    type: 66,
+    setting: JSON.stringify({ pool_group: 'vip' }),
+  })
+  expect(JSON.parse(setting)).toMatchObject({ pool_group: 'vip' })
+})

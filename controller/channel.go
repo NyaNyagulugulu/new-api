@@ -587,6 +587,9 @@ func normalizePluginConfig(channel *model.Channel, plugin *jsplugin.LoadedPlugin
 
 // validateChannel 通用的渠道校验函数
 func validateChannel(channel *model.Channel, isAdd bool) error {
+	if channel.Type == constant.ChannelTypeAccountPool && strings.TrimSpace(channel.GetSetting().PoolGroup) == "" {
+		return fmt.Errorf("account pool group is required")
+	}
 	if channel == nil {
 		return fmt.Errorf("channel cannot be empty")
 	}
@@ -690,7 +693,7 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 	// 如果是添加操作，检查 channel 和 key 是否为空
 	if isAdd {
 		// A channel of a plugin that logs in may start without a key.
-		if channel.Key == "" && !service.ChannelSupportsPluginLogin(channel) {
+		if channel.Key == "" && channel.Type != constant.ChannelTypeAccountPool && !service.ChannelSupportsPluginLogin(channel) {
 			return fmt.Errorf("channel cannot be empty")
 		}
 		if err := service.CheckSubmittedPluginCredentials(channel.Type, channel.GetSetting().TaskPluginKey, channel.Key, ""); err != nil {
@@ -872,7 +875,7 @@ func AddChannel(c *gin.Context) {
 
 	// A channel of a plugin that logs in may start without a key and wait for
 	// a login; batch mode makes one channel per key, so it still needs keys.
-	keyless := strings.TrimSpace(addChannelRequest.Channel.Key) == "" && service.ChannelSupportsPluginLogin(addChannelRequest.Channel)
+	keyless := strings.TrimSpace(addChannelRequest.Channel.Key) == "" && (addChannelRequest.Channel.Type == constant.ChannelTypeAccountPool || service.ChannelSupportsPluginLogin(addChannelRequest.Channel))
 	if keyless && addChannelRequest.Mode == "batch" {
 		common.ApiError(c, fmt.Errorf("channel cannot be empty"))
 		return

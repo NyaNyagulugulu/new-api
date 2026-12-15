@@ -200,7 +200,7 @@ func ListCodexAccounts(c *gin.Context) {
 				email, _ = service.ExtractEmailFromJWT(key.AccessToken)
 			}
 		}
-		items = append(items, gin.H{"id": row.Id, "type": row.Type, "name": row.Name, "test_model": row.TestModel, "status": row.Status, "priority": row.GetPriority(), "weight": row.GetWeight(), "base_url": row.GetBaseURL(), "proxy": row.GetSetting().Proxy, "group": row.Group, "models": row.Models, "email": email, "expired": expired, "valid": valid})
+		items = append(items, gin.H{"id": row.Id, "type": row.Type, "name": row.Name, "test_model": row.TestModel, "status": row.Status, "priority": row.GetPriority(), "weight": row.GetWeight(), "base_url": row.GetBaseURL(), "proxy": row.GetSetting().Proxy, "pool_group": row.GetSetting().PoolGroup, "group": row.Group, "models": row.Models, "email": email, "expired": expired, "valid": valid})
 	}
 	common.ApiSuccess(c, gin.H{"items": items, "total": total})
 }
@@ -260,7 +260,8 @@ func CreateCodexAccount(c *gin.Context) {
 	base := "https://chatgpt.com/backend-api/codex"
 	priority := int64(0)
 	autoBan := 1
-	ch := model.Channel{Type: constant.ChannelTypeCodex, Name: name, Key: encoded, BaseURL: &base, Models: "gpt-5*", Group: "default", Status: common.ChannelStatusEnabled, Priority: &priority, AutoBan: &autoBan}
+	poolSetting := `{"pool_group":"default"}`
+	ch := model.Channel{Type: constant.ChannelTypeCodex, Name: name, Key: encoded, BaseURL: &base, Models: "gpt-5*", Group: "default", Status: common.ChannelStatusEnabled, Priority: &priority, AutoBan: &autoBan, Setting: &poolSetting}
 	if err := ch.Insert(); err != nil {
 		common.ApiError(c, err)
 		return
@@ -274,6 +275,7 @@ func UpdateCodexAccount(c *gin.Context) {
 		return
 	}
 	var req struct {
+		PoolGroup *string `json:"pool_group"`
 		Status    *int    `json:"status"`
 		Name      *string `json:"name"`
 		Models    *string `json:"models"`
@@ -297,6 +299,11 @@ func UpdateCodexAccount(c *gin.Context) {
 	} else if req.Status != nil {
 		common.ApiError(c, fmt.Errorf("invalid account status"))
 		return
+	}
+	if req.PoolGroup != nil && strings.TrimSpace(*req.PoolGroup) != "" {
+		setting := ch.GetSetting()
+		setting.PoolGroup = strings.TrimSpace(*req.PoolGroup)
+		ch.SetSetting(setting)
 	}
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 		ch.Name = strings.TrimSpace(*req.Name)
