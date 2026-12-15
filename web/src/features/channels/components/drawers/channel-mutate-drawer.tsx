@@ -600,7 +600,7 @@ export function ChannelMutateDrawer({
   } = useQuery({
     queryKey: channelsQueryKeys.detail(channelId || 0),
     queryFn: async () => requireServerSuccess(await getChannel(channelId || 0)),
-    enabled: open && isEditing && Boolean(channelId),
+    enabled: open && isEditing && currentRow?.type !== 57 && Boolean(channelId),
     meta: { errorToast: false },
   })
 

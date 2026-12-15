@@ -161,6 +161,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: Radio,
           },
           {
+            title: t('Account Pool'),
+            url: '/account-pool',
+            icon: Users,
+          },
+          {
             title: t('Models'),
             url: '/models/metadata',
             icon: Box,

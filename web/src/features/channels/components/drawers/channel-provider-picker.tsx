@@ -88,6 +88,7 @@ export function ChannelProviderPicker(props: ChannelProviderPickerProps) {
         availablePlugins.map((plugin) => plugin.key)
       )
       for (const option of CHANNEL_TYPE_OPTIONS) {
+      if (option.value === 57) continue;
         const pluginKey = LEGACY_TASK_PLUGIN_KEYS[option.value]
         if (!pluginKey) continue
         pluginAliases.set(
@@ -182,7 +183,7 @@ export function ChannelProviderPicker(props: ChannelProviderPickerProps) {
     )
   }, [
     filter,
-    i18n.language,
+    i18n,
     keyword,
     props.isCreating,
     props.canBindPlugin,
@@ -199,7 +200,7 @@ export function ChannelProviderPicker(props: ChannelProviderPickerProps) {
     /^\d+$/.test(search.trim()) &&
     Number.isSafeInteger(customType) &&
     customType > 0 &&
-    !CHANNEL_TYPE_OPTIONS.some((option) => option.value === customType)
+    (customType === 57 || !CHANNEL_TYPE_OPTIONS.some((option) => option.value === customType))
   const showPluginStatus =
     props.canBindPlugin && (filter === 'all' || filter === 'plugin')
   let currentProviderId: string | undefined

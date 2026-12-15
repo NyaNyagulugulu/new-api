@@ -57,7 +57,7 @@ func channelPriorityRevision(items []ChannelPriority) string {
 
 func GetChannelPriorityOrder() (ChannelPriorityOrder, error) {
 	result := ChannelPriorityOrder{Items: []ChannelPriority{}, Changes: []ChannelPriorityChange{}}
-	err := DB.Model(&Channel{}).Select("id", "priority").Order("id").Find(&result.Items).Error
+	err := RegularChannels(DB).Select("id", "priority").Order("id").Find(&result.Items).Error
 	result.Revision = channelPriorityRevision(result.Items)
 	return result, err
 }
@@ -68,7 +68,7 @@ func GetChannelPriorityOrder() (ChannelPriorityOrder, error) {
 func ReorderChannelPriority(move ChannelPriorityMove) (ChannelPriorityOrder, error) {
 	result := ChannelPriorityOrder{Items: []ChannelPriority{}, Changes: []ChannelPriorityChange{}}
 	err := DB.Transaction(func(tx *gorm.DB) error {
-		query := tx.Model(&Channel{}).Select("id", "priority").Order("id")
+		query := RegularChannels(tx).Select("id", "priority").Order("id")
 		if !move.Preview {
 			query = lockForUpdate(query)
 		}
