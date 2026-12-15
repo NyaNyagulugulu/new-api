@@ -148,6 +148,7 @@ func OaiResponsesBufferedStreamHandler(c *gin.Context, info *relaycommon.RelayIn
 			Status:    []byte(`"completed"`),
 		}
 	}
+	info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
 	accumulator.SupplementResponseOutput(finalResponse)
 	usage := usageAccumulator.Finish()
 	finalResponse.Usage = usage
@@ -185,6 +186,43 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		accumulator.Observe(&streamResponse, common.StringToByteSlice(data))
 		if err := helper.ResponseChunkData(c, streamResponse, data); err != nil {
 			sr.Stop(err)
+			return
+		}
+		if streamResponse.Type == "error" || streamResponse.Type == "response.failed" || streamResponse.Type == "response.error" {
+			message := streamResponse.Message
+			code := streamResponse.Code
+			errorType := ""
+			if streamResponse.Response != nil {
+				if oaiErr := streamResponse.Response.GetOpenAIError(); oaiErr != nil {
+					if oaiErr.Message != "" {
+						message = oaiErr.Message
+					}
+					if oaiErr.Code != nil {
+						code = fmt.Sprint(oaiErr.Code)
+					}
+					errorType = oaiErr.Type
+				}
+			}
+			if message == "" && code == "" {
+				var errorEvent struct {
+					Error *types.OpenAIError `json:"error"`
+				}
+				if err := common.UnmarshalJsonStr(data, &errorEvent); err == nil && errorEvent.Error != nil {
+					message = errorEvent.Error.Message
+					if errorEvent.Error.Code != nil {
+						code = fmt.Sprint(errorEvent.Error.Code)
+					}
+					errorType = errorEvent.Error.Type
+				}
+			}
+			if message == "" {
+				message = "responses stream error: " + streamResponse.Type
+			}
+			sr.Stop(types.WithOpenAIError(types.OpenAIError{
+				Message: message,
+				Type:    errorType,
+				Code:    code,
+			}, http.StatusInternalServerError))
 			return
 		}
 		if (streamResponse.Type == "response.completed" || streamResponse.Type == "response.done") &&

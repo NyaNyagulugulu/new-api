@@ -14,6 +14,7 @@ type StreamResult struct {
 	status  *relaycommon.StreamStatus
 	stopped bool
 	done    bool
+	stopErr error
 }
 
 func newStreamResult(status *relaycommon.StreamStatus) *StreamResult {
@@ -38,6 +39,7 @@ func (r *StreamResult) Stop(err error) {
 	r.Error(err)
 	r.status.SetEndReason(relaycommon.StreamEndReasonHandlerStop, err)
 	r.stopped = true
+	r.stopErr = err
 }
 
 // Done signals that the handler has finished processing normally

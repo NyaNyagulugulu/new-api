@@ -132,6 +132,7 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 			Status:    []byte(`"completed"`),
 		}
 	}
+	info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
 	accumulator.SupplementResponseOutput(finalResponse)
 
 	responseValue, usage, err := convertResponsesResponseForClient(c, info, finalResponse)
