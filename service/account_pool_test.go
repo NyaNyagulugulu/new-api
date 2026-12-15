@@ -25,7 +25,7 @@ func TestSelectPoolAccount(t *testing.T) {
 	account, err := SelectPoolAccount(pool, "gpt-5.4")
 	require.NoError(t, err)
 	require.Equal(t, "secret", account.Key)
-	require.Equal(t, dto.ChannelSettings{PoolGroup: "default"}, account.GetSetting())
+	require.Equal(t, dto.ChannelSettings{PoolGroup: "default", HTTPProtocol: dto.HTTPProtocolHTTP1, HTTP2ConnectionShards: 1}, account.GetSetting())
 	_, err = SelectPoolAccount(pool, "claude")
 	require.Error(t, err)
 }

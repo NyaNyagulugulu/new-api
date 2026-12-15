@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 )
 
 func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel, error) {
@@ -54,6 +55,8 @@ func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel
 		return nil, err
 	}
 	setting := channel.GetSetting()
+	setting.HTTPProtocol = dto.HTTPProtocolHTTP1
+	setting.HTTP2ConnectionShards = 1
 	_ = model.DB.Model(&model.Option{}).Where("key = ?", "codex_pool_proxy").Select("value").Scan(&setting.Proxy).Error
 	key.SetSetting(setting)
 	if strings.TrimSpace(key.GetBaseURL()) == "" {

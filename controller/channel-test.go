@@ -101,6 +101,9 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 }
 
 func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
+	if channel != nil && channel.Type == constant.ChannelTypeAccountPool {
+		isStream = false
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -711,7 +714,7 @@ func validateTestResponseBody(respBody []byte, isStream bool) error {
 }
 
 func shouldUseStreamForAutomaticChannelTest(channel *model.Channel) bool {
-	return channel != nil && channel.Type == constant.ChannelTypeCodex
+	return channel != nil && (channel.Type == constant.ChannelTypeCodex || channel.Type == constant.ChannelTypeAccountPool)
 }
 
 func detectErrorMessageFromJSONBytes(jsonBytes []byte) string {
