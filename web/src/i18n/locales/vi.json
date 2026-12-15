@@ -498,6 +498,7 @@
     "All conditions must match before this tier is used.": "Tất cả điều kiện phải khớp trước khi tầng này được sử dụng.",
     "All content types": "Tất cả loại nội dung",
     "All edits are overwrite operations. Leave fields empty to keep current values unchanged.": "Tất cả các chỉnh sửa đều là thao tác ghi đè. Để trống các trường để giữ nguyên giá trị hiện tại.",
+    "All enabled Codex accounts in this pool are eligible. Configure customer routing groups on the Account Pool channel.": "Tất cả tài khoản Codex đã bật trong kho này đều có thể được chọn. Cấu hình nhóm định tuyến khách hàng trên kênh Account Pool.",
     "All files exceed the maximum size.": "Tất cả các tệp vượt quá kích thước tối đa.",
     "All group names live here. Ratio applies when calls are billed as this group; top-up ratio applies to users whose account is in this group.": "Tất cả tên nhóm được quản lý tại đây. Hệ số áp dụng khi cuộc gọi được tính phí theo nhóm này; hệ số nạp tiền áp dụng cho người dùng thuộc nhóm này.",
     "All Groups": "Tất cả các nhóm",

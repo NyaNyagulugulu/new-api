@@ -498,6 +498,7 @@
     "All conditions must match before this tier is used.": "Toutes les conditions doivent correspondre avant que ce palier soit utilisé.",
     "All content types": "Tous les types de contenu",
     "All edits are overwrite operations. Leave fields empty to keep current values unchanged.": "Toutes les modifications sont des opérations d'écrasement. Laissez les champs vides pour conserver les valeurs actuelles inchangées.",
+    "All enabled Codex accounts in this pool are eligible. Configure customer routing groups on the Account Pool channel.": "Tous les comptes Codex activés de ce pool peuvent être sélectionnés. Configurez les groupes de routage client sur le canal Account Pool.",
     "All files exceed the maximum size.": "Tous les fichiers dépassent la taille maximale.",
     "All group names live here. Ratio applies when calls are billed as this group; top-up ratio applies to users whose account is in this group.": "Tous les noms de groupes sont gérés ici. Le taux s’applique lorsque les appels sont facturés sous ce groupe ; le taux de recharge s’applique aux utilisateurs appartenant à ce groupe.",
     "All Groups": "Tous les groupes",

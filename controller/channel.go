@@ -587,9 +587,6 @@ func normalizePluginConfig(channel *model.Channel, plugin *jsplugin.LoadedPlugin
 
 // validateChannel 通用的渠道校验函数
 func validateChannel(channel *model.Channel, isAdd bool) error {
-	if channel.Type == constant.ChannelTypeAccountPool && strings.TrimSpace(channel.GetSetting().PoolGroup) == "" {
-		return fmt.Errorf("account pool group is required")
-	}
 	if channel == nil {
 		return fmt.Errorf("channel cannot be empty")
 	}
@@ -1725,6 +1722,26 @@ func FetchModels(c *gin.Context) {
 			"success": false,
 			"message": "Invalid request",
 		})
+		return
+	}
+
+	if req.Type == constant.ChannelTypeAccountPool {
+		var accounts []model.Channel
+		if err := model.DB.Model(&model.Channel{}).Select("models").Where("type = ? AND status = ?", constant.ChannelTypeCodex, common.ChannelStatusEnabled).Find(&accounts).Error; err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		models, seen := []string{}, map[string]bool{}
+		for _, account := range accounts {
+			for _, name := range account.GetModels() {
+				name = strings.TrimSpace(name)
+				if name != "" && !seen[name] {
+					seen[name] = true
+					models = append(models, name)
+				}
+			}
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": models})
 		return
 	}
 

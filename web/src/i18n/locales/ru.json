@@ -498,6 +498,7 @@
     "All conditions must match before this tier is used.": "Все условия должны совпасть, прежде чем будет использован этот уровень.",
     "All content types": "Все типы контента",
     "All edits are overwrite operations. Leave fields empty to keep current values unchanged.": "Все изменения являются операциями перезаписи. Оставьте поля пустыми, чтобы сохранить текущие значения без изменений.",
+    "All enabled Codex accounts in this pool are eligible. Configure customer routing groups on the Account Pool channel.": "Все включенные аккаунты Codex в этом пуле доступны для выбора. Группы маршрутизации клиентов настраиваются в канале Account Pool.",
     "All files exceed the maximum size.": "Все файлы превышают максимальный размер.",
     "All group names live here. Ratio applies when calls are billed as this group; top-up ratio applies to users whose account is in this group.": "Все названия групп управляются здесь. Коэффициент применяется, когда вызовы тарифицируются по этой группе; коэффициент пополнения применяется к пользователям, состоящим в этой группе.",
     "All Groups": "Все группы",

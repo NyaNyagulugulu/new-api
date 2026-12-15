@@ -776,18 +776,6 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
     system_prompt_override: formData.system_prompt_override || false,
   }
 
-  if (formData.type === 66) {
-    let existing: Record<string, unknown> = {}
-    try {
-      existing = JSON.parse(formData.setting || '{}')
-    } catch {
-      existing = {}
-    }
-    if (typeof existing.pool_group === 'string') {
-      settingObj.pool_group = existing.pool_group
-    }
-  }
-
   const protocol = normalizeHttpProtocol(formData.http_protocol)
   const shards =
     protocol === HTTP_PROTOCOL_HTTP1

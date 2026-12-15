@@ -272,3 +272,26 @@ func TestCodexAccountPool(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchPoolModelsUsesEnabledAccounts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, database.AutoMigrate(&model.Channel{}))
+	old := model.DB
+	model.DB = database
+	t.Cleanup(func() { model.DB = old })
+	require.NoError(t, database.Create(&[]model.Channel{{Type: constant.ChannelTypeCodex, Key: "a", Models: "gpt-5*,gpt-6", Status: 1}, {Type: constant.ChannelTypeCodex, Key: "b", Models: "gpt-7", Status: 1}, {Type: constant.ChannelTypeCodex, Key: "c", Models: "hidden", Status: 2}}).Error)
+	body := bytes.NewBufferString(`{"type":66}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/channel/fetch_models", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = req
+	FetchModels(c)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "gpt-5*")
+	assert.Contains(t, w.Body.String(), "gpt-6")
+	assert.Contains(t, w.Body.String(), "gpt-7")
+	assert.NotContains(t, w.Body.String(), "hidden")
+}

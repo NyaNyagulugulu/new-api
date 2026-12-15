@@ -1380,6 +1380,7 @@ export function ChannelMutateDrawer({
     if (
       !isEditing &&
       type !== CHANNEL_TYPE_ADVANCED_CUSTOM &&
+      type !== 66 &&
       !form.getValues('key')?.trim()
     ) {
       form.setError('key', {
@@ -4422,53 +4423,6 @@ export function ChannelMutateDrawer({
                     <FormMessage />
                   </FormItem>
                 )}
-              />
-            )}
-
-            {currentType === 66 && (
-              <FormField
-                control={form.control}
-                name='setting'
-                render={({ field }) => {
-                  const value = field.value || '{}'
-                  let group = ''
-                  try {
-                    group = JSON.parse(value).pool_group || ''
-                  } catch {
-                    group = ''
-                  }
-                  return (
-                    <FormItem>
-                      <FormLabel required>{t('Account pool group')}</FormLabel>
-                      <FormControl>
-                        <Input
-                          value={group}
-                          placeholder='default'
-                          onChange={(event) => {
-                            let settings: Record<string, unknown> = {}
-                            try {
-                              settings = JSON.parse(value)
-                            } catch {
-                              settings = {}
-                            }
-                            field.onChange(
-                              JSON.stringify({
-                                ...settings,
-                                pool_group: event.target.value.trim(),
-                              })
-                            )
-                          }}
-                        />
-                      </FormControl>
-                      <FormDescription>
-                        {t(
-                          'Only Codex accounts in this group can be scheduled. Channel groups and priority below remain unchanged.'
-                        )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )
-                }}
               />
             )}
 

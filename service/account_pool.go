@@ -1,7 +1,6 @@
 package service
 
 import (
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -11,19 +10,12 @@ import (
 )
 
 func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel, error) {
-	group := channel.GetSetting().PoolGroup
-	if group == "" {
-		return nil, errors.New("account pool group is required")
-	}
 	var accounts []model.Channel
 	if err := model.DB.Select("id,key,base_url,priority,weight,status,models,setting").Where("type = ? AND status = ?", constant.ChannelTypeCodex, 1).Find(&accounts).Error; err != nil {
 		return nil, err
 	}
 	matched := accounts[:0]
 	for _, account := range accounts {
-		if account.GetSetting().PoolGroup != group {
-			continue
-		}
 		for _, pattern := range account.GetModels() {
 			if poolModelMatches(pattern, modelName) {
 				matched = append(matched, account)

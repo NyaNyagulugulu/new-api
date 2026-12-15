@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay/channel/advancedcustom"
+	"github.com/QuantumNous/new-api/relay/channel/codex"
 	"github.com/QuantumNous/new-api/relay/channel/gemini"
 	"github.com/QuantumNous/new-api/relay/channel/ollama"
 	"github.com/QuantumNous/new-api/relay/channel/opencode"
@@ -419,7 +420,10 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 		return fetchAdvancedCustomUpstreamModelIDs(channel, baseURL)
 	}
 
-	if channel.Type == constant.ChannelTypeCodex {
+	if channel.Type == constant.ChannelTypeCodex || channel.Type == constant.ChannelTypeAccountPool {
+		if channel.Type == constant.ChannelTypeAccountPool {
+			return codex.ModelList, nil
+		}
 		return service.FetchCodexChannelModels(channel)
 	}
 

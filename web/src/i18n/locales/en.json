@@ -498,6 +498,7 @@
     "All conditions must match before this tier is used.": "All conditions must match before this tier is used.",
     "All content types": "All content types",
     "All edits are overwrite operations. Leave fields empty to keep current values unchanged.": "All edits are overwrite operations. Leave fields empty to keep current values unchanged.",
+    "All enabled Codex accounts in this pool are eligible. Configure customer routing groups on the Account Pool channel.": "All enabled Codex accounts in this pool are eligible. Configure customer routing groups on the Account Pool channel.",
     "All files exceed the maximum size.": "All files exceed the maximum size.",
     "All group names live here. Ratio applies when calls are billed as this group; top-up ratio applies to users whose account is in this group.": "All group names live here. Ratio applies when calls are billed as this group; top-up ratio applies to users whose account is in this group.",
     "All Groups": "All Groups",

@@ -498,6 +498,7 @@
     "All conditions must match before this tier is used.": "所有条件都匹配后才会使用此阶梯。",
     "All content types": "所有内容类型",
     "All edits are overwrite operations. Leave fields empty to keep current values unchanged.": "所有编辑都是覆盖操作。留空字段将保持当前值不变。",
+    "All enabled Codex accounts in this pool are eligible. Configure customer routing groups on the Account Pool channel.": "此号池中所有已启用的 Codex 账号均可参与调度。用户路由分组请在号池渠道中配置。",
     "All files exceed the maximum size.": "所有文件都超过最大尺寸。",
     "All group names live here. Ratio applies when calls are billed as this group; top-up ratio applies to users whose account is in this group.": "所有分组名称都在这里管理。倍率在调用按该分组计费时生效；充值倍率对所属该分组的用户生效。",
     "All Groups": "所有分组",

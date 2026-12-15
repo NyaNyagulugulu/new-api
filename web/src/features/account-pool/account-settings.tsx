@@ -28,7 +28,6 @@ export function AccountSettings(props: {
   const [form, setForm] = useState(() => ({
     name: props.account.name,
     models: props.account.models,
-    group: props.account.pool_group || props.account.group,
     priority: props.account.priority,
     weight: props.account.weight || 0,
     base_url: props.account.base_url || 'https://chatgpt.com/backend-api/codex',
@@ -39,7 +38,6 @@ export function AccountSettings(props: {
     mutationFn: async () => {
       const response = await configureCodexPoolAccount(props.account.id, {
         ...form,
-        pool_group: form.group,
         weight: form.weight,
       })
       if (!response.success) {
@@ -60,7 +58,7 @@ export function AccountSettings(props: {
           <DialogTitle>{t('Account settings')}</DialogTitle>
           <DialogDescription>
             {t(
-              'This is the pool membership group, not the customer routing group. Set the same group on an Account Pool channel.'
+              'All enabled Codex accounts in this pool are eligible. Configure customer routing groups on the Account Pool channel.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -75,12 +73,6 @@ export function AccountSettings(props: {
             <Input
               value={form.models}
               onChange={(e) => setForm({ ...form, models: e.target.value })}
-            />
-          </Field>
-          <Field label={t('Account pool group')}>
-            <Input
-              value={form.group}
-              onChange={(e) => setForm({ ...form, group: e.target.value })}
             />
           </Field>
           <Field label={t('Priority')}>
