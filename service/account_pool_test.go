@@ -29,3 +29,37 @@ func TestSelectPoolAccount(t *testing.T) {
 	_, err = SelectPoolAccount(pool, "claude")
 	require.Error(t, err)
 }
+
+func TestSelectPoolAccountUsesChannelMapping(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+	setting := `{"pool_group":"default"}`
+	base := "https://chatgpt.com/backend-api/codex"
+	mapping := `{"client-model":"gpt-5.4"}`
+	priority := int64(1)
+	require.NoError(t, db.Create(&model.Channel{Type: constant.ChannelTypeCodex, Key: "secret", BaseURL: &base, Status: 1, Models: "gpt-5*", Setting: &setting, Priority: &priority}).Error)
+	account, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting, ModelMapping: &mapping}, "client-model")
+	require.NoError(t, err)
+	require.Equal(t, "secret", account.Key)
+	_, err = SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "unknown")
+	require.ErrorContains(t, err, "enable a matching account")
+}
+
+func TestSelectPoolAccountUsesCodexDefaultBaseURL(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+	setting := `{}`
+	priority := int64(1)
+	require.NoError(t, db.Create(&model.Channel{Type: constant.ChannelTypeCodex, Key: "secret", Status: 1, Models: "gpt-5*", Setting: &setting, Priority: &priority}).Error)
+	account, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "gpt-5.4")
+	require.NoError(t, err)
+	require.Equal(t, "https://chatgpt.com", account.GetBaseURL())
+}

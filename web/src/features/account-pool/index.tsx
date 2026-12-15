@@ -120,6 +120,16 @@ function AccountRow(props: AccountRowProps) {
         <div className='min-w-0'>
           <div className='truncate font-medium' title={props.account.email}>
             {props.account.email || t('Unknown')}
+            {!props.account.valid && (
+              <div className='text-destructive text-xs'>
+                {t('Invalid credentials')}
+              </div>
+            )}
+            {props.account.status !== 1 && (
+              <div className='text-muted-foreground text-xs'>
+                {props.account.disabled_reason || t('Disabled')}
+              </div>
+            )}
           </div>
           <div className='text-muted-foreground mt-1 truncate text-xs'>
             #{props.account.id} · {props.account.name}
@@ -398,74 +408,78 @@ export function AccountPool() {
   }
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Account Pool')}</SectionPageLayout.Title>
-      <SectionPageLayout.Actions>
-        <Input
-          className='w-48'
-          placeholder={t('Search')}
-          aria-label={t('Search')}
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-        <input
-          ref={fileInput}
-          hidden
-          type='file'
-          accept='.json,application/json'
-          multiple
-          onChange={(event) => {
-            void upload(event.target.files)
-            event.target.value = ''
-          }}
-        />
-        <Button onClick={() => fileInput.current?.click()}>
-          <Upload />
-          {t('Add account')}
-        </Button>
-      </SectionPageLayout.Actions>
-      <SectionPageLayout.Content>
-        <div className='flex h-full flex-col gap-4 overflow-auto'>
-          <Tabs value={tab} onValueChange={setTab}>
-            <TabsList>
-              <TabsTrigger value='codex'>Codex</TabsTrigger>
-              <TabsTrigger value='workbuddy'>WorkBuddy</TabsTrigger>
-            </TabsList>
-          </Tabs>
-          {tab === 'workbuddy' ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>{t('Not available')}</CardTitle>
-              </CardHeader>
-              <CardContent className='text-muted-foreground'>
-                {t('WorkBuddy account pool is reserved for a future release.')}
-              </CardContent>
-            </Card>
-          ) : (
-            <>
-              <PoolProxySettings />
-              <div className='grid grid-cols-2 gap-3 md:grid-cols-4'>
-                {[
-                  [t('Total'), accounts.length],
-                  [t('Enabled'), enabled],
-                  [t('Limited'), limited],
-                  [t('Expired'), expired],
-                ].map(([label, value]) => (
-                  <Card key={String(label)}>
-                    <CardContent className='p-4'>
-                      <div className='text-muted-foreground text-xs'>
-                        {label}
-                      </div>
-                      <div className='text-2xl font-semibold'>{value}</div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-              {accountsContent}
-            </>
-          )}
-        </div>
-      </SectionPageLayout.Content>
+    <>
+      <SectionPageLayout>
+        <SectionPageLayout.Title>{t('Account Pool')}</SectionPageLayout.Title>
+        <SectionPageLayout.Actions>
+          <Input
+            className='w-48'
+            placeholder={t('Search')}
+            aria-label={t('Search')}
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+          <input
+            ref={fileInput}
+            hidden
+            type='file'
+            accept='.json,application/json'
+            multiple
+            onChange={(event) => {
+              void upload(event.target.files)
+              event.target.value = ''
+            }}
+          />
+          <Button onClick={() => fileInput.current?.click()}>
+            <Upload />
+            {t('Add account')}
+          </Button>
+        </SectionPageLayout.Actions>
+        <SectionPageLayout.Content>
+          <div className='flex h-full flex-col gap-4 overflow-auto'>
+            <Tabs value={tab} onValueChange={setTab}>
+              <TabsList>
+                <TabsTrigger value='codex'>Codex</TabsTrigger>
+                <TabsTrigger value='workbuddy'>WorkBuddy</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {tab === 'workbuddy' ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>{t('Not available')}</CardTitle>
+                </CardHeader>
+                <CardContent className='text-muted-foreground'>
+                  {t(
+                    'WorkBuddy account pool is reserved for a future release.'
+                  )}
+                </CardContent>
+              </Card>
+            ) : (
+              <>
+                <PoolProxySettings />
+                <div className='grid grid-cols-2 gap-3 md:grid-cols-4'>
+                  {[
+                    [t('Total'), accounts.length],
+                    [t('Enabled'), enabled],
+                    [t('Limited'), limited],
+                    [t('Expired'), expired],
+                  ].map(([label, value]) => (
+                    <Card key={String(label)}>
+                      <CardContent className='p-4'>
+                        <div className='text-muted-foreground text-xs'>
+                          {label}
+                        </div>
+                        <div className='text-2xl font-semibold'>{value}</div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+                {accountsContent}
+              </>
+            )}
+          </div>
+        </SectionPageLayout.Content>
+      </SectionPageLayout>
       <ConfirmDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
@@ -501,6 +515,6 @@ export function AccountPool() {
         }}
         isRefreshing={usageLoading}
       />
-    </SectionPageLayout>
+    </>
   )
 }

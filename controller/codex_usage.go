@@ -200,7 +200,7 @@ func ListCodexAccounts(c *gin.Context) {
 				email, _ = service.ExtractEmailFromJWT(key.AccessToken)
 			}
 		}
-		items = append(items, gin.H{"id": row.Id, "type": row.Type, "name": row.Name, "test_model": row.TestModel, "status": row.Status, "priority": row.GetPriority(), "weight": row.GetWeight(), "base_url": row.GetBaseURL(), "proxy": row.GetSetting().Proxy, "pool_group": row.GetSetting().PoolGroup, "group": row.Group, "models": row.Models, "email": email, "expired": expired, "valid": valid})
+		items = append(items, gin.H{"id": row.Id, "type": row.Type, "name": row.Name, "test_model": row.TestModel, "status": row.Status, "priority": row.GetPriority(), "weight": row.GetWeight(), "base_url": row.GetBaseURL(), "proxy": row.GetSetting().Proxy, "pool_group": row.GetSetting().PoolGroup, "group": row.Group, "models": row.Models, "email": email, "expired": expired, "valid": valid, "disabled_reason": func() string { info := row.GetOtherInfo(); reason, _ := info["status_reason"].(string); return reason }()})
 	}
 	common.ApiSuccess(c, gin.H{"items": items, "total": total})
 }

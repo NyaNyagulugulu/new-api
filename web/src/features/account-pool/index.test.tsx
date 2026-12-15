@@ -141,3 +141,20 @@ test('Account Pool channel form accepts an empty key', async () => {
   })
   expect(result.success).toBe(true)
 })
+
+test('account actions open their dialogs', async () => {
+  renderPage()
+  await screen.findByText('legacy@example.com')
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Usage' }))
+  const usageDialog = await screen.findByRole('dialog')
+  expect(usageDialog).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  )
+  await user.click(
+    screen.getAllByRole('button', { name: 'Account settings' })[0]
+  )
+  expect(await screen.findByDisplayValue('Legacy')).toBeInTheDocument()
+})

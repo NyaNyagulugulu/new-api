@@ -971,6 +971,7 @@ export type CodexPoolAccount = {
   email: string
   expired: string
   valid: boolean
+  disabled_reason?: string
   weight?: number
   base_url?: string
   proxy?: string
