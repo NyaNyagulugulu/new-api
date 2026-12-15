@@ -957,3 +957,63 @@ export async function getPrefillGroups(
   const res = await api.get('/api/prefill_group', { params: { type } })
   return res.data
 }
+
+export type CodexPoolAccount = {
+  id: number
+  type: number
+  name: string
+  test_model?: string | null
+  status: number
+  priority: number
+  group: string
+  models: string
+  email: string
+  expired: string
+  valid: boolean
+}
+export type CodexPoolResponse = {
+  success: boolean
+  data?: { items: CodexPoolAccount[]; total: number }
+  message?: string
+}
+export async function getCodexPoolAccounts(): Promise<CodexPoolResponse> {
+  const res = await api.get('/api/channel/pool/codex', {
+    params: { page_size: 100 },
+    ...channelActionConfig({ disableDuplicate: true }),
+  })
+  return res.data
+}
+export async function createCodexPoolAccount(
+  credential: string,
+  name?: string
+) {
+  const res = await api.post(
+    '/api/channel/pool/codex',
+    { credential, name },
+    channelActionConfig()
+  )
+  return res.data
+}
+export async function deleteCodexPoolAccount(id: number) {
+  const res = await api.delete(
+    `/api/channel/pool/codex/${id}`,
+    channelActionConfig()
+  )
+  return res.data
+}
+export async function updateCodexPoolAccountStatus(id: number, status: number) {
+  const res = await api.put(
+    `/api/channel/pool/codex/${id}`,
+    { status },
+    channelActionConfig()
+  )
+  return res.data
+}
+export async function refreshCodexPoolAccount(id: number) {
+  const res = await api.post(
+    `/api/channel/pool/codex/${id}/refresh`,
+    {},
+    channelActionConfig()
+  )
+  return res.data
+}
