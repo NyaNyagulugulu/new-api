@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"strings"
 
+	"context"
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -74,4 +76,37 @@ func poolModelMatches(pattern, name string) bool {
 		return strings.HasPrefix(name, strings.TrimSuffix(pattern, "*"))
 	}
 	return false
+}
+
+func FetchCodexPoolModels(ctx context.Context) ([]string, error) {
+	var accounts []model.Channel
+	if err := model.DB.Select("id,type,name,key,base_url,status,setting").Where("type = ? AND status = ?", constant.ChannelTypeCodex, common.ChannelStatusEnabled).Order("priority DESC, id ASC").Find(&accounts).Error; err != nil {
+		return nil, err
+	}
+	if len(accounts) == 0 {
+		return nil, fmt.Errorf("no enabled Codex account is available for model discovery")
+	}
+	var lastErr error
+	for _, account := range accounts {
+		if account.BaseURL == nil || strings.TrimSpace(*account.BaseURL) == "" {
+			base := constant.GetChannelBaseURL(constant.ChannelTypeCodex)
+			account.BaseURL = &base
+		}
+		setting := account.GetSetting()
+		if setting.Proxy == "" {
+			_ = model.DB.Model(&model.Option{}).Where("key = ?", "codex_pool_proxy").Select("value").Scan(&setting.Proxy).Error
+		}
+		account.SetSetting(setting)
+		models, err := FetchCodexChannelModels(&account)
+		if err == nil && len(models) > 0 {
+			return models, nil
+		}
+		if err != nil {
+			lastErr = err
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("Codex upstream returned no models")
 }
