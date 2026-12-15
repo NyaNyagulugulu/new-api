@@ -5431,7 +5431,12 @@ export function ChannelMutateDrawer({
               }
               syncModels={redirectSyncModels}
               onSyncModelsChange={setRedirectSyncModels}
-              sourceModelOptions={modelOptions.map((option) => option.value)}
+              sourceModelOptions={[
+                ...new Set([
+                  ...upstreamModelList,
+                  ...modelOptions.map((option) => option.value),
+                ]),
+              ]}
               targetModelOptions={[
                 ...new Set([
                   ...upstreamModelList,
