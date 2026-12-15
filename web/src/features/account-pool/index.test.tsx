@@ -128,3 +128,16 @@ describe('account pool', () => {
   })
 })
 
+test('Account Pool channel form accepts an empty key', async () => {
+  const { channelFormSchema, CHANNEL_FORM_DEFAULT_VALUES } =
+    await import('@/features/channels/lib/channel-form')
+  const result = channelFormSchema.safeParse({
+    ...CHANNEL_FORM_DEFAULT_VALUES,
+    name: 'Pool',
+    type: 66,
+    models: 'gpt-5.4',
+    group: ['default'],
+    key: '',
+  })
+  expect(result.success).toBe(true)
+})

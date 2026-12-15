@@ -319,3 +319,8 @@ func TestCodexPoolProxy(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "http://127.0.0.1:7890")
 	}
 }
+
+func TestAccountPoolChannelNeedsNoKey(t *testing.T) {
+	channel := &model.Channel{Type: constant.ChannelTypeAccountPool, Name: "pool", Models: "gpt-5.4", Group: "default"}
+	require.NoError(t, validateChannel(channel, true))
+}
