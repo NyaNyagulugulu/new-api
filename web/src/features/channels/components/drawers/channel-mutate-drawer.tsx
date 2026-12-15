@@ -174,7 +174,6 @@ import {
   CHANNEL_TYPE_ADVANCED_CUSTOM,
   channelFormSchema,
   channelsQueryKeys,
-  codexAuthFileToChannelKey,
   getAdvancedCustomStats,
   transformChannelToFormDefaults,
   type ChannelFormValues,
@@ -4497,7 +4496,7 @@ export function ChannelMutateDrawer({
             )}
 
             {/* General base_url for other types */}
-            {![3, 8, 22, 36, 45].includes(currentType) && (
+            {![3, 8, 22, 36, 45, 66].includes(currentType) && (
               <FormField
                 control={form.control}
                 name='base_url'
@@ -4642,433 +4641,407 @@ export function ChannelMutateDrawer({
               />
             )}
 
-            <ChannelAuthSection>
-              {!isEditing && (
-                <FormField
-                  control={form.control}
-                  name='multi_key_mode'
-                  render={({ field }) => (
-                    <FormItem className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
-                      <FormLabel className='text-muted-foreground text-xs font-medium'>
-                        {t('Add Mode')}
-                      </FormLabel>
-                      <Select
-                        disabled={sensitiveLocked}
-                        items={keyAddModeOptions.map((option) => ({
-                          value: option.value,
-                          label: t(option.label),
-                        }))}
-                        onValueChange={field.onChange}
-                        value={field.value}
-                      >
-                        <FormControl>
-                          <SelectTrigger size='sm' className='w-full sm:w-56'>
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            {keyAddModeOptions.map((option) => (
-                              <SelectItem
-                                key={option.value}
-                                value={option.value}
-                              >
-                                {t(option.label)}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
+            {currentType !== 66 && (
+              <ChannelAuthSection>
+                {!isEditing && (
+                  <FormField
+                    control={form.control}
+                    name='multi_key_mode'
+                    render={({ field }) => (
+                      <FormItem className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
+                        <FormLabel className='text-muted-foreground text-xs font-medium'>
+                          {t('Add Mode')}
+                        </FormLabel>
+                        <Select
+                          disabled={sensitiveLocked}
+                          items={keyAddModeOptions.map((option) => ({
+                            value: option.value,
+                            label: t(option.label),
+                          }))}
+                          onValueChange={field.onChange}
+                          value={field.value}
+                        >
+                          <FormControl>
+                            <SelectTrigger size='sm' className='w-full sm:w-56'>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              {keyAddModeOptions.map((option) => (
+                                <SelectItem
+                                  key={option.value}
+                                  value={option.value}
+                                >
+                                  {t(option.label)}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
 
-              {pluginLogin ? (
-                <PluginCredentialPanel
-                  channelId={loginChannelId}
-                  multiKey={isMultiKeyChannel}
-                  disabled={!canEditSensitive}
-                  onLogin={(keyIndex, add) => {
-                    if (loginChannelId === null || !boundTaskPlugin) return
-                    setLoginRequest({
-                      channelId: loginChannelId,
-                      keyIndex,
-                      add,
-                      plugin: boundTaskPlugin,
-                    })
-                  }}
-                />
-              ) : (
-                <FormField
-                  control={form.control}
-                  name='key'
-                  render={({ field }) => {
-                    if (currentType === CHANNEL_TYPE_GITHUB_COPILOT) {
-                      return (
-                        <FormItem>
-                          <FormLabel required>
-                            {t('GitHub Copilot account')}
-                          </FormLabel>
-                          <CopilotAccountConnect
-                            value={field.value ?? ''}
-                            channelId={
-                              isEditing ? channelId || undefined : undefined
-                            }
-                            disabled={sensitiveLocked || field.disabled}
-                            onChange={field.onChange}
-                          />
-                          <FormMessage />
-                        </FormItem>
-                      )
-                    }
-
-                    let keyPlaceholder = t(getKeyPromptForType(currentType))
-                    if (isEditing) {
-                      keyPlaceholder = t('Leave empty to keep existing key')
-                    } else if (pluginKeyHint && isBatchMode) {
-                      keyPlaceholder = t(
-                        'Enter one key per line, format: {{format}}',
-                        { format: pluginKeyHint }
-                      )
-                    } else if (pluginKeyHint) {
-                      keyPlaceholder = pluginKeyHint
-                    } else if (
-                      currentType === 33 &&
-                      awsKeyType === 'api_key' &&
-                      isBatchMode
-                    ) {
-                      keyPlaceholder = t(
-                        'Enter API Key, one per line, format: APIKey|Region'
-                      )
-                    } else if (currentType === 33 && awsKeyType === 'api_key') {
-                      keyPlaceholder = t('Enter API Key, format: APIKey|Region')
-                    } else if (currentType === 33 && isBatchMode) {
-                      keyPlaceholder = t(
-                        'Enter key, one per line, format: AccessKey|SecretAccessKey|Region'
-                      )
-                    } else if (currentType === 33) {
-                      keyPlaceholder = t(
-                        'Enter key, format: AccessKey|SecretAccessKey|Region'
-                      )
-                    } else if (isBatchMode) {
-                      keyPlaceholder = t(
-                        'Enter one key per line for batch creation'
-                      )
-                    }
-
-                    let keyDescription: ReactNode = t(FIELD_DESCRIPTIONS.KEY)
-                    if (isEditing) {
-                      let keyModeDescription = t(
-                        'Append mode: New keys will be added to the end of the existing key list'
-                      )
-                      if (keyMode === 'replace') {
-                        keyModeDescription = t(
-                          'Replace mode: Will completely replace all existing keys'
+                {pluginLogin && (
+                  <PluginCredentialPanel
+                    channelId={loginChannelId}
+                    multiKey={isMultiKeyChannel}
+                    disabled={!canEditSensitive}
+                    onLogin={(keyIndex, add) => {
+                      if (loginChannelId === null || !boundTaskPlugin) return
+                      setLoginRequest({
+                        channelId: loginChannelId,
+                        keyIndex,
+                        add,
+                        plugin: boundTaskPlugin,
+                      })
+                    }}
+                  />
+                )}
+                {!pluginLogin && (
+                  <FormField
+                    control={form.control}
+                    name='key'
+                    render={({ field }) => {
+                      if (currentType === CHANNEL_TYPE_GITHUB_COPILOT) {
+                        return (
+                          <FormItem>
+                            <FormLabel required>
+                              {t('GitHub Copilot account')}
+                            </FormLabel>
+                            <CopilotAccountConnect
+                              value={field.value ?? ''}
+                              channelId={
+                                isEditing ? channelId || undefined : undefined
+                              }
+                              disabled={sensitiveLocked || field.disabled}
+                              onChange={field.onChange}
+                            />
+                            <FormMessage />
+                          </FormItem>
                         )
                       }
-                      keyDescription = (
-                        <>
-                          {t(
-                            'Enter new key to update, or leave empty to keep current key'
-                          )}
-                          {isMultiKeyChannel && (
-                            <span className='text-warning mt-1 block'>
-                              {keyModeDescription}
-                            </span>
-                          )}
-                        </>
-                      )
-                    } else if (isBatchMode) {
-                      keyDescription = t(
-                        'Enter one API key per line for batch creation'
-                      )
-                    }
-                    return (
-                      <FormItem>
-                        <FormLabel required>{t('API Key')}</FormLabel>
-                        <FormControl>
-                          {currentType === 57 ? (
-                            <Input
-                              type='file'
-                              accept='.json,application/json'
-                              onChange={async (event) => {
-                                const file = event.target.files?.[0]
-                                event.target.value = ''
-                                if (!file) return
 
-                                try {
-                                  const channelKey = codexAuthFileToChannelKey(
-                                    await file.text()
-                                  )
-                                  form.setValue('key', channelKey, {
-                                    shouldDirty: true,
-                                    shouldValidate: true,
-                                  })
-                                  toast.success(t('Codex auth.json loaded'))
-                                } catch {
-                                  toast.error(
-                                    t(
-                                      'Invalid Codex auth.json. Choose the auth.json file generated by Codex CLI.'
-                                    )
-                                  )
-                                }
-                              }}
-                            />
-                          ) : (
+                      let keyPlaceholder = t(getKeyPromptForType(currentType))
+                      if (isEditing) {
+                        keyPlaceholder = t('Leave empty to keep existing key')
+                      } else if (pluginKeyHint && isBatchMode) {
+                        keyPlaceholder = t(
+                          'Enter one key per line, format: {{format}}',
+                          { format: pluginKeyHint }
+                        )
+                      } else if (pluginKeyHint) {
+                        keyPlaceholder = pluginKeyHint
+                      } else if (
+                        currentType === 33 &&
+                        awsKeyType === 'api_key' &&
+                        isBatchMode
+                      ) {
+                        keyPlaceholder = t(
+                          'Enter API Key, one per line, format: APIKey|Region'
+                        )
+                      } else if (
+                        currentType === 33 &&
+                        awsKeyType === 'api_key'
+                      ) {
+                        keyPlaceholder = t(
+                          'Enter API Key, format: APIKey|Region'
+                        )
+                      } else if (currentType === 33 && isBatchMode) {
+                        keyPlaceholder = t(
+                          'Enter key, one per line, format: AccessKey|SecretAccessKey|Region'
+                        )
+                      } else if (currentType === 33) {
+                        keyPlaceholder = t(
+                          'Enter key, format: AccessKey|SecretAccessKey|Region'
+                        )
+                      } else if (isBatchMode) {
+                        keyPlaceholder = t(
+                          'Enter one key per line for batch creation'
+                        )
+                      }
+
+                      let keyDescription: ReactNode = t(FIELD_DESCRIPTIONS.KEY)
+                      if (isEditing) {
+                        let keyModeDescription = t(
+                          'Append mode: New keys will be added to the end of the existing key list'
+                        )
+                        if (keyMode === 'replace') {
+                          keyModeDescription = t(
+                            'Replace mode: Will completely replace all existing keys'
+                          )
+                        }
+                        keyDescription = (
+                          <>
+                            {t(
+                              'Enter new key to update, or leave empty to keep current key'
+                            )}
+                            {isMultiKeyChannel && (
+                              <span className='text-warning mt-1 block'>
+                                {keyModeDescription}
+                              </span>
+                            )}
+                          </>
+                        )
+                      } else if (isBatchMode) {
+                        keyDescription = t(
+                          'Enter one API key per line for batch creation'
+                        )
+                      }
+                      return (
+                        <FormItem>
+                          <FormLabel required>{t('API Key')}</FormLabel>
+                          <FormControl>
                             <Textarea
                               placeholder={keyPlaceholder}
                               rows={isBatchMode ? 8 : 4}
                               {...field}
                             />
-                          )}
-                        </FormControl>
-                        <FormDescription>
-                          <span className='flex flex-col gap-2'>
-                            <span>
-                              {currentType === 57
-                                ? t(
-                                    'Choose the auth.json file generated by Codex CLI. The OAuth tokens are read in your browser and only the channel credential is saved.'
-                                  )
-                                : keyDescription}
-                            </span>
-                            {pluginKeyHint && (
-                              <span>
-                                {t('Key format')}:{' '}
-                                <span className='font-mono break-all'>
-                                  {pluginKeyHint}
+                          </FormControl>
+                          <FormDescription>
+                            <span className='flex flex-col gap-2'>
+                              <span>{keyDescription}</span>
+                              {pluginKeyHint && (
+                                <span>
+                                  {t('Key format')}:{' '}
+                                  <span className='font-mono break-all'>
+                                    {pluginKeyHint}
+                                  </span>
                                 </span>
-                              </span>
-                            )}
-                            {!isEditing && isBatchMode && (
-                              <Button
-                                type='button'
-                                variant='outline'
-                                size='sm'
-                                onClick={handleDeduplicateKeys}
-                                className='w-fit'
-                              >
-                                <Trash2 className='mr-2 h-4 w-4' />
-                                {t('Remove Duplicates')}
-                              </Button>
-                            )}
-                          </span>
-                        </FormDescription>
-                        {isEditing && canRevealChannelKey && (
-                          <div className='border-border/60 mt-4 flex flex-col gap-3 border-y border-dashed py-4'>
-                            <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
-                              <div>
-                                <p className='text-sm font-medium'>
-                                  {t('Current key')}
-                                </p>
-                                <p className='text-muted-foreground text-xs'>
-                                  {t(
-                                    'Verification required to reveal the saved key.'
-                                  )}
-                                </p>
-                              </div>
-                              <div className='flex items-center gap-2'>
+                              )}
+                              {!isEditing && isBatchMode && (
                                 <Button
                                   type='button'
                                   variant='outline'
                                   size='sm'
-                                  onClick={handleRevealKey}
-                                  disabled={
-                                    isChannelKeyLoading || verification.isActive
-                                  }
+                                  onClick={handleDeduplicateKeys}
+                                  className='w-fit'
                                 >
-                                  {isChannelKeyLoading ||
-                                  verification.isActive ? (
-                                    <Loader2 className='mr-2 h-4 w-4 animate-spin' />
-                                  ) : (
-                                    <Eye className='mr-2 h-4 w-4' />
-                                  )}
-                                  {t('Reveal key')}
+                                  <Trash2 className='mr-2 h-4 w-4' />
+                                  {t('Remove Duplicates')}
                                 </Button>
-                                <Button
-                                  type='button'
-                                  variant='ghost'
-                                  size='sm'
-                                  onClick={async () => {
-                                    if (channelKey) {
-                                      await copyToClipboard(channelKey)
+                              )}
+                            </span>
+                          </FormDescription>
+                          {isEditing && canRevealChannelKey && (
+                            <div className='border-border/60 mt-4 flex flex-col gap-3 border-y border-dashed py-4'>
+                              <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
+                                <div>
+                                  <p className='text-sm font-medium'>
+                                    {t('Current key')}
+                                  </p>
+                                  <p className='text-muted-foreground text-xs'>
+                                    {t(
+                                      'Verification required to reveal the saved key.'
+                                    )}
+                                  </p>
+                                </div>
+                                <div className='flex items-center gap-2'>
+                                  <Button
+                                    type='button'
+                                    variant='outline'
+                                    size='sm'
+                                    onClick={handleRevealKey}
+                                    disabled={
+                                      isChannelKeyLoading ||
+                                      verification.isActive
                                     }
-                                  }}
-                                  disabled={!channelKey}
-                                >
-                                  <Copy className='mr-2 h-4 w-4' />
-                                  {t('Copy')}
-                                </Button>
+                                  >
+                                    {isChannelKeyLoading ||
+                                    verification.isActive ? (
+                                      <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                                    ) : (
+                                      <Eye className='mr-2 h-4 w-4' />
+                                    )}
+                                    {t('Reveal key')}
+                                  </Button>
+                                  <Button
+                                    type='button'
+                                    variant='ghost'
+                                    size='sm'
+                                    onClick={async () => {
+                                      if (channelKey) {
+                                        await copyToClipboard(channelKey)
+                                      }
+                                    }}
+                                    disabled={!channelKey}
+                                  >
+                                    <Copy className='mr-2 h-4 w-4' />
+                                    {t('Copy')}
+                                  </Button>
+                                </div>
                               </div>
+                              <Input
+                                readOnly
+                                value={channelKey ?? ''}
+                                placeholder={t('Hidden — verify to reveal')}
+                                className='font-mono'
+                              />
                             </div>
-                            <Input
-                              readOnly
-                              value={channelKey ?? ''}
-                              placeholder={t('Hidden — verify to reveal')}
-                              className='font-mono'
-                            />
-                          </div>
+                          )}
+                          <FormMessage />
+                        </FormItem>
+                      )
+                    }}
+                  />
+                )}
+
+                {currentType === 57 && (
+                  <div className='border-border/60 flex flex-col gap-3 border-y py-4'>
+                    <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
+                      <div className='text-muted-foreground text-xs'>
+                        {t(
+                          'Codex channels use an OAuth JSON credential as the key.'
                         )}
+                      </div>
+                      <div className='flex flex-wrap items-center gap-2'>
+                        {isEditing && channelId && (
+                          <Button
+                            type='button'
+                            variant='outline'
+                            size='sm'
+                            onClick={handleRefreshCodexCredential}
+                            disabled={
+                              sensitiveLocked || isCodexCredentialRefreshing
+                            }
+                          >
+                            {isCodexCredentialRefreshing ? (
+                              <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                            ) : (
+                              <RefreshCw className='mr-2 h-4 w-4' />
+                            )}
+                            {isCodexCredentialRefreshing
+                              ? t('Refreshing...')
+                              : t('Refresh credential')}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <Alert className='border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-50'>
+                      <AlertDescription>
+                        {t(
+                          "Disclaimer: Personal use only. Do not distribute or share any credentials. This channel has prerequisites and requires prior setup; use it only if you understand the flow and risks, and comply with OpenAI's terms and policies. Credentials and configuration are for Codex CLI integration only, and are not intended for any other client, platform, or channel."
+                        )}
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                )}
+
+                {isEditing && isMultiKeyChannel && !pluginLogin && (
+                  <FormField
+                    control={form.control}
+                    name='key_mode'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Key Update Mode')}</FormLabel>
+                        <Select
+                          disabled={sensitiveLocked}
+                          items={[
+                            {
+                              value: 'append',
+                              label: t('Append to existing keys'),
+                            },
+                            {
+                              value: 'replace',
+                              label: t('Replace all existing keys'),
+                            },
+                          ]}
+                          onValueChange={field.onChange}
+                          value={field.value}
+                        >
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              <SelectItem value='append'>
+                                {t('Append to existing keys')}
+                              </SelectItem>
+                              <SelectItem value='replace'>
+                                {t('Replace all existing keys')}
+                              </SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FormDescription>
+                          {field.value === 'replace'
+                            ? t(
+                                'Replace mode: Will completely replace all existing keys'
+                              )
+                            : t(
+                                'Append mode: New keys will be added to the end of the existing key list'
+                              )}
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
-                    )
-                  }}
-                />
-              )}
+                    )}
+                  />
+                )}
 
-              {currentType === 57 && (
-                <div className='border-border/60 flex flex-col gap-3 border-y py-4'>
-                  <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
-                    <div className='text-muted-foreground text-xs'>
-                      {t(
-                        'Codex channels use an OAuth JSON credential as the key.'
-                      )}
-                    </div>
-                    <div className='flex flex-wrap items-center gap-2'>
-                      {isEditing && channelId && (
-                        <Button
-                          type='button'
-                          variant='outline'
-                          size='sm'
-                          onClick={handleRefreshCodexCredential}
-                          disabled={
-                            sensitiveLocked || isCodexCredentialRefreshing
-                          }
+                {(isMultiKeyChannel ||
+                  (!isEditing && multiKeyMode === 'multi_to_single')) && (
+                  <FormField
+                    control={form.control}
+                    name='multi_key_type'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Multi-Key Strategy')}</FormLabel>
+                        <Select
+                          disabled={sensitiveLocked}
+                          items={[
+                            {
+                              value: 'random',
+                              label: t('Random'),
+                            },
+                            {
+                              value: 'polling',
+                              label: t('Polling'),
+                            },
+                          ]}
+                          onValueChange={field.onChange}
+                          value={field.value}
                         >
-                          {isCodexCredentialRefreshing ? (
-                            <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              <SelectItem value='random'>
+                                {t('Random')}
+                              </SelectItem>
+                              <SelectItem value='polling'>
+                                {t('Polling')}
+                              </SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FormDescription>
+                          {multiKeyType === 'polling' ? (
+                            <span className='text-warning'>
+                              {t(
+                                'Polling mode requires Redis and memory cache, otherwise performance will be significantly degraded'
+                              )}
+                            </span>
                           ) : (
-                            <RefreshCw className='mr-2 h-4 w-4' />
-                          )}
-                          {isCodexCredentialRefreshing
-                            ? t('Refreshing...')
-                            : t('Refresh credential')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                  <Alert className='border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-50'>
-                    <AlertDescription>
-                      {t(
-                        "Disclaimer: Personal use only. Do not distribute or share any credentials. This channel has prerequisites and requires prior setup; use it only if you understand the flow and risks, and comply with OpenAI's terms and policies. Credentials and configuration are for Codex CLI integration only, and are not intended for any other client, platform, or channel."
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              )}
-
-              {isEditing && isMultiKeyChannel && !pluginLogin && (
-                <FormField
-                  control={form.control}
-                  name='key_mode'
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t('Key Update Mode')}</FormLabel>
-                      <Select
-                        disabled={sensitiveLocked}
-                        items={[
-                          {
-                            value: 'append',
-                            label: t('Append to existing keys'),
-                          },
-                          {
-                            value: 'replace',
-                            label: t('Replace all existing keys'),
-                          },
-                        ]}
-                        onValueChange={field.onChange}
-                        value={field.value}
-                      >
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            <SelectItem value='append'>
-                              {t('Append to existing keys')}
-                            </SelectItem>
-                            <SelectItem value='replace'>
-                              {t('Replace all existing keys')}
-                            </SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <FormDescription>
-                        {field.value === 'replace'
-                          ? t(
-                              'Replace mode: Will completely replace all existing keys'
+                            t(
+                              'Randomly select a key from the pool for each request'
                             )
-                          : t(
-                              'Append mode: New keys will be added to the end of the existing key list'
-                            )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-
-              {(isMultiKeyChannel ||
-                (!isEditing && multiKeyMode === 'multi_to_single')) && (
-                <FormField
-                  control={form.control}
-                  name='multi_key_type'
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t('Multi-Key Strategy')}</FormLabel>
-                      <Select
-                        disabled={sensitiveLocked}
-                        items={[
-                          {
-                            value: 'random',
-                            label: t('Random'),
-                          },
-                          {
-                            value: 'polling',
-                            label: t('Polling'),
-                          },
-                        ]}
-                        onValueChange={field.onChange}
-                        value={field.value}
-                      >
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            <SelectItem value='random'>
-                              {t('Random')}
-                            </SelectItem>
-                            <SelectItem value='polling'>
-                              {t('Polling')}
-                            </SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <FormDescription>
-                        {multiKeyType === 'polling' ? (
-                          <span className='text-warning'>
-                            {t(
-                              'Polling mode requires Redis and memory cache, otherwise performance will be significantly degraded'
-                            )}
-                          </span>
-                        ) : (
-                          t(
-                            'Randomly select a key from the pool for each request'
-                          )
-                        )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-            </ChannelAuthSection>
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+              </ChannelAuthSection>
+            )}
           </fieldset>
         </div>
 
