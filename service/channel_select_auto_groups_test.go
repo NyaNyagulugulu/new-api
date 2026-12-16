@@ -2,14 +2,17 @@ package service
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -126,6 +129,96 @@ func TestCacheGetRandomSatisfiedChannelUsesTokenAutoGroupsWhenGlobalAutoIsEmpty(
 	assert.Equal(t, 2102, second.Id)
 	assert.Equal(t, "default", selectedGroup)
 	assert.Equal(t, "default", common.GetContextKeyString(ctx, constant.ContextKeyAutoGroup))
+}
+
+func TestCodexAccountsAreRoutedOnlyThroughAccountPool(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	const modelName = "gpt-6.3-astra"
+	codexPriority := int64(100)
+	poolPriority := int64(1)
+	codex := &model.Channel{
+		Id:       2301,
+		Type:     constant.ChannelTypeCodex,
+		Key:      "codex-key",
+		Status:   common.ChannelStatusEnabled,
+		Name:     "codex-account",
+		Models:   modelName,
+		Group:    "default",
+		Priority: &codexPriority,
+	}
+	pool := &model.Channel{
+		Id:       2302,
+		Type:     constant.ChannelTypeAccountPool,
+		Status:   common.ChannelStatusEnabled,
+		Name:     "codex-pool",
+		Models:   modelName,
+		Group:    "default",
+		Priority: &poolPriority,
+	}
+	require.NoError(t, db.Create(codex).Error)
+	require.NoError(t, db.Create(pool).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: modelName, ChannelId: codex.Id, Enabled: true, Priority: &codexPriority}).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: modelName, ChannelId: pool.Id, Enabled: true, Priority: &poolPriority}).Error)
+	model.InitChannelCache()
+
+	selected, err := model.GetRandomSatisfiedChannel("default", modelName, 0, nil)
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Equal(t, pool.Id, selected.Id)
+
+	affinity := operation_setting.GetChannelAffinitySetting()
+	previousAffinity := *affinity
+	t.Cleanup(func() { *affinity = previousAffinity })
+	snapshot, err := model.BuildRequestPolicy(map[string]string{
+		"channel_affinity_setting.enabled":      "true",
+		"channel_affinity_setting.session_mode": "strict",
+		"channel_affinity_setting.rules":        `[{"name":"codex-pool-test","model_regex":[".*"],"key_sources":[{"type":"request_header","key":"X-Session"}],"session_mode":"inherit"}]`,
+	})
+	require.NoError(t, err)
+	*affinity = snapshot.Affinity
+
+	newContext := func() *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		c.Request.Header.Set("X-Session", t.Name())
+		return c
+	}
+	seed := newContext()
+	_, found := GetPreferredChannelByAffinity(seed, modelName, "default")
+	require.False(t, found)
+	RecordChannelAffinity(seed, codex.Id)
+
+	c := newContext()
+	selected, _, selectErr := SelectChannelForRequest(c, modelName, &RetryParam{
+		Ctx:        c,
+		TokenGroup: "default",
+		ModelName:  modelName,
+		Retry:      common.GetPointer(0),
+	})
+	require.Nil(t, selectErr)
+	require.NotNil(t, selected)
+	assert.Equal(t, pool.Id, selected.Id)
+
+	verify := newContext()
+	_, found = GetPreferredChannelByAffinity(verify, modelName, "default")
+	assert.False(t, found, "stale Codex affinity must be cleared")
+
+	pinned := newContext()
+	GetChannelConstraints(pinned).AddPin(dto.ChannelPin{
+		ChannelId: codex.Id,
+		Source:    dto.PinSourceToken,
+		Rank:      dto.PinRankToken,
+		RetryMode: dto.PinRetrySingleAttempt,
+	})
+	selected, _, selectErr = SelectChannelForRequest(pinned, modelName, &RetryParam{
+		Ctx:        pinned,
+		TokenGroup: "default",
+		ModelName:  modelName,
+		Retry:      common.GetPointer(0),
+	})
+	require.NotNil(t, selectErr)
+	assert.Nil(t, selected)
+	assert.Equal(t, http.StatusBadRequest, selectErr.StatusCode)
 }
 
 func TestSelectInternalSearchChannelDoesNotRequireModelAbility(t *testing.T) {

@@ -407,6 +407,13 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		if channel.Status != common.ChannelStatusEnabled {
 			return nil, "", pinnedChannelUnavailable(pin, http.StatusForbidden, i18n.MsgDistributorChannelDisabled)
 		}
+		if channel.Type == constant.ChannelTypeCodex {
+			return nil, "", &ChannelSelectError{
+				StatusCode: http.StatusBadRequest,
+				Code:       types.ErrorCodeModelNotFound,
+				Message:    "codex accounts can only be used through an Account Pool channel",
+			}
+		}
 		if ok, kind := model.ChannelSatisfiesFilters(channel, modelName, constraints.Filters); !ok {
 			return nil, "", &ChannelSelectError{
 				StatusCode: http.StatusBadRequest, Code: types.ErrorCode(kind), MessageID: i18n.MsgDistributorNoAvailableChannel,
@@ -422,37 +429,45 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 	var selectGroup string
 	if retry.GetRetry() == 0 {
 		if preferredChannelID, found := GetPreferredChannelByAffinity(c, modelName, usingGroup); found {
-			affinityUsable := false
 			preferred, err := model.CacheGetChannel(preferredChannelID)
-			affinitySatisfied := false
-			if err == nil && preferred != nil && preferred.Type != constant.ChannelTypeCodex && preferred.Status == common.ChannelStatusEnabled {
-				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
-			}
-			if affinitySatisfied {
-				if usingGroup == "auto" {
-					userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-					for _, g := range GetRequestAutoGroups(c, userGroup) {
-						if model.IsChannelEnabledForGroupModel(g, modelName, preferred.Id) {
-							selectGroup = g
-							common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
-							channel = preferred
-							affinityUsable = true
-							MarkChannelAffinityUsed(c, g, preferred.Id)
-							break
-						}
-					}
-				} else if model.IsChannelEnabledForGroupModel(usingGroup, modelName, preferred.Id) {
-					channel = preferred
-					selectGroup = usingGroup
-					affinityUsable = true
-					MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
-				}
-			}
-			if !affinityUsable && !ShouldKeepChannelAffinityOnChannelDisabled() {
+			if err == nil && preferred != nil && preferred.Type == constant.ChannelTypeCodex {
+				// Codex accounts are scheduled only through Account Pool channels.
+				// Drop affinity written before that rule so strict sessions fall
+				// through to the pool instead of failing.
 				ClearCurrentChannelAffinityCache(c)
-			}
-			if !affinityUsable && RequestPolicy(c).SessionMode == "strict" {
-				return nil, "", &ChannelSelectError{StatusCode: http.StatusServiceUnavailable, Message: "strict_session_binding_unavailable"}
+				c.Set(ginKeyChannelAffinitySkipRetry, false)
+			} else {
+				affinityUsable := false
+				affinitySatisfied := false
+				if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled {
+					affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
+				}
+				if affinitySatisfied {
+					if usingGroup == "auto" {
+						userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+						for _, g := range GetRequestAutoGroups(c, userGroup) {
+							if model.IsChannelEnabledForGroupModel(g, modelName, preferred.Id) {
+								selectGroup = g
+								common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
+								channel = preferred
+								affinityUsable = true
+								MarkChannelAffinityUsed(c, g, preferred.Id)
+								break
+							}
+						}
+					} else if model.IsChannelEnabledForGroupModel(usingGroup, modelName, preferred.Id) {
+						channel = preferred
+						selectGroup = usingGroup
+						affinityUsable = true
+						MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
+					}
+				}
+				if !affinityUsable && !ShouldKeepChannelAffinityOnChannelDisabled() {
+					ClearCurrentChannelAffinityCache(c)
+				}
+				if !affinityUsable && RequestPolicy(c).SessionMode == "strict" {
+					return nil, "", &ChannelSelectError{StatusCode: http.StatusServiceUnavailable, Message: "strict_session_binding_unavailable"}
+				}
 			}
 		}
 	}

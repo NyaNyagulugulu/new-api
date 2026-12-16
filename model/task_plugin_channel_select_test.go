@@ -137,3 +137,45 @@ func TestModelModifierNamesRouteWithAndWithoutMemoryCache(t *testing.T) {
 		assert.Nil(t, selected, "memory cache %v", memoryCache)
 	}
 }
+
+func TestCodexAccountsAreExcludedFromDirectSelection(t *testing.T) {
+	truncateTables(t)
+	originalMemoryCache := common.MemoryCacheEnabled
+	t.Cleanup(func() { common.MemoryCacheEnabled = originalMemoryCache; InitChannelCache() })
+	const modelName = "gpt-6.3-astra"
+	codexPriority := int64(100)
+	poolPriority := int64(1)
+	codex := Channel{
+		Id:       940001,
+		Type:     constant.ChannelTypeCodex,
+		Status:   common.ChannelStatusEnabled,
+		Name:     "codex-account",
+		Models:   modelName,
+		Group:    "default",
+		Priority: &codexPriority,
+	}
+	pool := Channel{
+		Id:       940002,
+		Type:     constant.ChannelTypeAccountPool,
+		Status:   common.ChannelStatusEnabled,
+		Name:     "codex-pool",
+		Models:   modelName,
+		Group:    "default",
+		Priority: &poolPriority,
+	}
+	require.NoError(t, DB.Create(&codex).Error)
+	require.NoError(t, DB.Create(&pool).Error)
+	// Keep a stale Codex ability row to prove the database fallback also
+	// ignores rows left by pre-pool routing.
+	require.NoError(t, DB.Create(&Ability{Group: "default", Model: modelName, ChannelId: codex.Id, Enabled: true, Priority: &codexPriority}).Error)
+	require.NoError(t, DB.Create(&Ability{Group: "default", Model: modelName, ChannelId: pool.Id, Enabled: true, Priority: &poolPriority}).Error)
+
+	for _, memoryCache := range []bool{true, false} {
+		common.MemoryCacheEnabled = memoryCache
+		InitChannelCache()
+		selected, err := GetRandomSatisfiedChannel("default", modelName, 0, nil)
+		require.NoError(t, err)
+		require.NotNil(t, selected)
+		assert.Equal(t, pool.Id, selected.Id, "memory cache %v", memoryCache)
+	}
+}

@@ -59,6 +59,9 @@ func InitChannelCache() {
 		newGroup2model2channels[group] = make(map[string][]int)
 	}
 	for _, channel := range channels {
+		if channel.Type == constant.ChannelTypeCodex {
+			continue // Codex accounts are scheduled only through Account Pool channels.
+		}
 		if channel.Status != common.ChannelStatusEnabled {
 			continue // skip disabled channels
 		}
