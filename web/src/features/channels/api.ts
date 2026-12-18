@@ -999,6 +999,27 @@ export async function createCodexPoolAccount(
   )
   return res.data
 }
+export type CodexPoolLoginInput = {
+  email: string
+  password: string
+  totp_secret?: string
+}
+export type CodexPoolLoginResponse = {
+  success: boolean
+  message?: string
+  message_key?: string
+  code?: string
+  data?: { id: number; email?: string; name?: string }
+}
+export async function loginCodexPoolAccount(
+  input: CodexPoolLoginInput
+): Promise<CodexPoolLoginResponse> {
+  const res = await api.post('/api/channel/pool/codex/login', input, {
+    ...channelActionConfig(),
+    timeout: 120_000,
+  })
+  return res.data
+}
 export async function deleteCodexPoolAccount(id: number) {
   const res = await api.delete(
     `/api/channel/pool/codex/${id}`,

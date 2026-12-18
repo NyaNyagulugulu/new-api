@@ -8261,6 +8261,26 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "This account requires a TOTP secret to sign in.": "This account requires a TOTP secret to sign in.",
+    "Invalid email or password": "Invalid email or password",
+    "Enter a valid Base32 TOTP secret": "Enter a valid Base32 TOTP secret",
+    "The TOTP code was rejected. Check the TOTP secret and try again.": "The TOTP code was rejected. Check the TOTP secret and try again.",
+    "This account requires additional verification that cannot be completed automatically.": "This account requires additional verification that cannot be completed automatically.",
+    "Another Codex login is already in progress. Try again in a moment.": "Another Codex login is already in progress. Try again in a moment.",
+    "Codex login is unavailable on this server. Install Chromium and Xvfb.": "Codex login is unavailable on this server. Install Chromium and Xvfb.",
+    "Codex login failed. Please try again.": "Codex login failed. Please try again.",
+    "JSON file": "JSON file",
+    "Email & password": "Email & password",
+    "Choose JSON files": "Choose JSON files",
+    "TOTP secret": "TOTP secret",
+    "Signing in...": "Signing in...",
+    "Sign in and add": "Sign in and add",
+    "Account added": "Account added",
+    "TOTP secret required": "TOTP secret required",
+    "Optional. Required only when the account has an authenticator app enabled.": "Optional. Required only when the account has an authenticator app enabled.",
+    "Enter an email address": "Enter an email address",
+    "Enter a valid email address": "Enter a valid email address",
+    "Enter a password": "Enter a password"
   }
 }

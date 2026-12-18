@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -222,9 +223,11 @@ func resolveCodexAccount(c *gin.Context) (*model.Channel, error) {
 
 func parseCodexPoolCredential(raw string) (string, error) {
 	key, err := codex.ParseOAuthKey(strings.TrimSpace(raw))
-	if err != nil || key.AccessToken == "" || key.AccountID == "" {
+	if err != nil || strings.TrimSpace(key.AccessToken) == "" || strings.TrimSpace(key.AccountID) == "" {
 		return "", fmt.Errorf("auth.json must include access_token and account_id")
 	}
+	key.AccessToken = strings.TrimSpace(key.AccessToken)
+	key.AccountID = strings.TrimSpace(key.AccountID)
 	if key.Email == "" {
 		key.Email, _ = service.ExtractEmailFromJWT(key.IDToken)
 	}
@@ -233,6 +236,46 @@ func parseCodexPoolCredential(raw string) (string, error) {
 	}
 	encoded, err := common.Marshal(key)
 	return string(encoded), err
+}
+
+func codexPoolAccountName(key *codex.OAuthKey, requested string) string {
+	name := strings.TrimSpace(requested)
+	if name != "" {
+		return name
+	}
+	name = strings.TrimSpace(key.Email)
+	if name == "" {
+		name = strings.TrimSpace(key.AccountID)
+	}
+	return name
+}
+
+func insertCodexPoolAccount(key *codex.OAuthKey, name string) (*model.Channel, error) {
+	encoded, err := common.Marshal(key)
+	if err != nil {
+		return nil, err
+	}
+	base := constant.GetChannelBaseURL(constant.ChannelTypeCodex)
+	priority := int64(0)
+	autoBan := 1
+	poolSetting := `{"pool_group":"default"}`
+	ch := model.Channel{
+		Type:     constant.ChannelTypeCodex,
+		Name:     codexPoolAccountName(key, name),
+		Key:      string(encoded),
+		BaseURL:  &base,
+		Models:   "gpt-5*",
+		Group:    "default",
+		Status:   common.ChannelStatusEnabled,
+		Priority: &priority,
+		AutoBan:  &autoBan,
+		Setting:  &poolSetting,
+	}
+	if err := ch.Insert(); err != nil {
+		return nil, err
+	}
+	model.InitChannelCache()
+	return &ch, nil
 }
 
 func CreateCodexAccount(c *gin.Context) {
@@ -250,23 +293,81 @@ func CreateCodexAccount(c *gin.Context) {
 		return
 	}
 	key, _ := codex.ParseOAuthKey(encoded)
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		name = key.Email
-		if name == "" {
-			name = key.AccountID
-		}
-	}
-	base := "https://chatgpt.com/backend-api/codex"
-	priority := int64(0)
-	autoBan := 1
-	poolSetting := `{"pool_group":"default"}`
-	ch := model.Channel{Type: constant.ChannelTypeCodex, Name: name, Key: encoded, BaseURL: &base, Models: "gpt-5*", Group: "default", Status: common.ChannelStatusEnabled, Priority: &priority, AutoBan: &autoBan, Setting: &poolSetting}
-	if err := ch.Insert(); err != nil {
+	ch, err := insertCodexPoolAccount(key, req.Name)
+	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	common.ApiSuccess(c, gin.H{"id": ch.Id})
+}
+
+func LoginCodexAccount(c *gin.Context) {
+	var req struct {
+		Email      string `json:"email"`
+		Password   string `json:"password"`
+		TOTPSecret string `json:"totp_secret"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if strings.TrimSpace(req.Email) == "" || req.Password == "" {
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Invalid email or password"), gin.H{"code": "codex_invalid_credentials"})
+		return
+	}
+	proxy := ""
+	if err := model.DB.Model(&model.Option{}).Where("key = ?", codexPoolProxyOption).Select("value").Scan(&proxy).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 100*time.Second)
+	defer cancel()
+	key, err := service.LoginCodexAccount(ctx, service.CodexLoginInput{
+		Email:      req.Email,
+		Password:   req.Password,
+		TOTPSecret: req.TOTPSecret,
+	}, proxy)
+	if err != nil {
+		writeCodexLoginError(c, err)
+		return
+	}
+	oauthKey := &codex.OAuthKey{
+		IDToken:      key.IDToken,
+		AccessToken:  key.AccessToken,
+		RefreshToken: key.RefreshToken,
+		AccountID:    key.AccountID,
+		LastRefresh:  key.LastRefresh,
+		Email:        key.Email,
+		Type:         key.Type,
+		Expired:      key.Expired,
+	}
+	ch, err := insertCodexPoolAccount(oauthKey, "")
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"id": ch.Id, "email": oauthKey.Email, "name": ch.Name})
+}
+
+func writeCodexLoginError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrCodexLoginTOTPRequired):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("This account requires a TOTP secret to sign in."), gin.H{"code": "codex_totp_required"})
+	case errors.Is(err, service.ErrCodexLoginInvalidCredentials):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Invalid email or password"), gin.H{"code": "codex_invalid_credentials"})
+	case errors.Is(err, service.ErrCodexLoginInvalidTOTPSecret):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Enter a valid Base32 TOTP secret"), gin.H{"code": "codex_invalid_totp_secret"})
+	case errors.Is(err, service.ErrCodexLoginTOTPRejected):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("The TOTP code was rejected. Check the TOTP secret and try again."), gin.H{"code": "codex_totp_rejected"})
+	case errors.Is(err, service.ErrCodexLoginVerificationRequired):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("This account requires additional verification that cannot be completed automatically."), gin.H{"code": "codex_verification_required"})
+	case errors.Is(err, service.ErrCodexLoginBusy):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Another Codex login is already in progress. Try again in a moment."), gin.H{"code": "codex_login_busy"})
+	case errors.Is(err, service.ErrCodexLoginUnavailable):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Codex login is unavailable on this server. Install Chromium and Xvfb."), gin.H{"code": "codex_login_unavailable"})
+	default:
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Codex login failed. Please try again."), gin.H{"code": "codex_login_failed"})
+	}
 }
 func UpdateCodexAccount(c *gin.Context) {
 	ch, err := resolveCodexAccount(c)

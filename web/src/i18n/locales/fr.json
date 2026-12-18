@@ -8261,6 +8261,26 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "This account requires a TOTP secret to sign in.": "Ce compte nécessite un secret TOTP pour se connecter.",
+    "Invalid email or password": "Adresse e-mail ou mot de passe incorrect",
+    "Enter a valid Base32 TOTP secret": "Saisissez un secret TOTP Base32 valide",
+    "The TOTP code was rejected. Check the TOTP secret and try again.": "Le code TOTP a été refusé. Vérifiez le secret TOTP et réessayez.",
+    "This account requires additional verification that cannot be completed automatically.": "Ce compte nécessite une vérification supplémentaire qui ne peut pas être effectuée automatiquement.",
+    "Another Codex login is already in progress. Try again in a moment.": "Une autre connexion Codex est déjà en cours. Réessayez dans un instant.",
+    "Codex login is unavailable on this server. Install Chromium and Xvfb.": "La connexion Codex n'est pas disponible sur ce serveur. Installez Chromium et Xvfb.",
+    "Codex login failed. Please try again.": "La connexion Codex a échoué. Veuillez réessayer.",
+    "JSON file": "Fichier JSON",
+    "Email & password": "E-mail et mot de passe",
+    "Choose JSON files": "Choisir des fichiers JSON",
+    "TOTP secret": "Secret TOTP",
+    "Signing in...": "Connexion en cours...",
+    "Sign in and add": "Se connecter et ajouter",
+    "Account added": "Compte ajouté",
+    "TOTP secret required": "Secret TOTP requis",
+    "Optional. Required only when the account has an authenticator app enabled.": "Facultatif. Requis uniquement si l'application d'authentification est activée sur le compte.",
+    "Enter an email address": "Saisissez une adresse e-mail",
+    "Enter a valid email address": "Saisissez une adresse e-mail valide",
+    "Enter a password": "Saisissez un mot de passe"
   }
 }

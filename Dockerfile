@@ -38,7 +38,7 @@ FROM debian:bookworm-slim@sha256:f06537653ac770703bc45b4b113475bd402f451e85223f0
 ARG TARGETARCH
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tzdata libasan8 libstdc++6 wget tar \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata libasan8 libstdc++6 wget tar chromium xvfb fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
     && update-ca-certificates \
     && case "${TARGETARCH:-amd64}" in \
@@ -64,7 +64,8 @@ COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=builder2 /build/new-api /
 COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md /licenses/
 ENV COPILOT_CLI_PATH=/usr/local/bin/copilot \
-    OPENCODE_BUN_PATH=/usr/local/bin/bun
+    OPENCODE_BUN_PATH=/usr/local/bin/bun \
+    CODEX_LOGIN_CHROME_PATH=/usr/bin/chromium
 EXPOSE 3000
 WORKDIR /data
 ENTRYPOINT ["/new-api"]

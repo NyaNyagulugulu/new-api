@@ -8261,6 +8261,26 @@
     "Zhipu": "智譜",
     "Zhipu GLM": "智譜GLM",
     "Zhipu V4": "智譜 V4",
-    "Zoom": "縮放"
+    "Zoom": "縮放",
+    "This account requires a TOTP secret to sign in.": "此帳號需要 TOTP 密鑰才能登入。",
+    "Invalid email or password": "電子郵件或密碼錯誤",
+    "Enter a valid Base32 TOTP secret": "請輸入有效的 Base32 TOTP 密鑰",
+    "The TOTP code was rejected. Check the TOTP secret and try again.": "TOTP 驗證碼遭拒絕，請檢查 TOTP 密鑰後重試。",
+    "This account requires additional verification that cannot be completed automatically.": "此帳號需要額外驗證，無法自動完成。",
+    "Another Codex login is already in progress. Try again in a moment.": "另一個 Codex 帳號正在登入，請稍後再試。",
+    "Codex login is unavailable on this server. Install Chromium and Xvfb.": "此伺服器上的 Codex 登入無法使用，請安裝 Chromium 和 Xvfb。",
+    "Codex login failed. Please try again.": "Codex 登入失敗，請重試。",
+    "JSON file": "JSON 檔案",
+    "Email & password": "電子郵件密碼",
+    "Choose JSON files": "選擇 JSON 檔案",
+    "TOTP secret": "TOTP 密鑰",
+    "Signing in...": "正在登入...",
+    "Sign in and add": "登入並新增",
+    "Account added": "帳號已新增",
+    "TOTP secret required": "需要 TOTP 密鑰",
+    "Optional. Required only when the account has an authenticator app enabled.": "選填。僅當帳號啟用驗證器應用程式時填寫。",
+    "Enter an email address": "請輸入電子郵件地址",
+    "Enter a valid email address": "請輸入有效的電子郵件地址",
+    "Enter a password": "請輸入密碼"
   }
 }

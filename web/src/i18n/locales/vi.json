@@ -8261,6 +8261,26 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "This account requires a TOTP secret to sign in.": "Tài khoản này yêu cầu mã bí mật TOTP để đăng nhập.",
+    "Invalid email or password": "Email hoặc mật khẩu không đúng",
+    "Enter a valid Base32 TOTP secret": "Nhập mã bí mật TOTP Base32 hợp lệ",
+    "The TOTP code was rejected. Check the TOTP secret and try again.": "Mã TOTP bị từ chối. Hãy kiểm tra mã bí mật TOTP và thử lại.",
+    "This account requires additional verification that cannot be completed automatically.": "Tài khoản này cần xác minh bổ sung không thể hoàn tất tự động.",
+    "Another Codex login is already in progress. Try again in a moment.": "Một lần đăng nhập Codex khác đang diễn ra. Hãy thử lại sau giây lát.",
+    "Codex login is unavailable on this server. Install Chromium and Xvfb.": "Đăng nhập Codex không khả dụng trên máy chủ này. Hãy cài đặt Chromium và Xvfb.",
+    "Codex login failed. Please try again.": "Đăng nhập Codex thất bại. Vui lòng thử lại.",
+    "JSON file": "Tệp JSON",
+    "Email & password": "Email và mật khẩu",
+    "Choose JSON files": "Chọn tệp JSON",
+    "TOTP secret": "Mã bí mật TOTP",
+    "Signing in...": "Đang đăng nhập...",
+    "Sign in and add": "Đăng nhập và thêm",
+    "Account added": "Đã thêm tài khoản",
+    "TOTP secret required": "Cần mã bí mật TOTP",
+    "Optional. Required only when the account has an authenticator app enabled.": "Tùy chọn. Chỉ bắt buộc khi tài khoản đã bật ứng dụng xác thực.",
+    "Enter an email address": "Nhập địa chỉ email",
+    "Enter a valid email address": "Nhập địa chỉ email hợp lệ",
+    "Enter a password": "Nhập mật khẩu"
   }
 }

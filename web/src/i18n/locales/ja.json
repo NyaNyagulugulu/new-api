@@ -8261,6 +8261,26 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "This account requires a TOTP secret to sign in.": "このアカウントにサインインするには TOTP シークレットが必要です。",
+    "Invalid email or password": "メールアドレスまたはパスワードが正しくありません",
+    "Enter a valid Base32 TOTP secret": "有効な Base32 TOTP シークレットを入力してください",
+    "The TOTP code was rejected. Check the TOTP secret and try again.": "TOTP コードが拒否されました。TOTP シークレットを確認して再試行してください。",
+    "This account requires additional verification that cannot be completed automatically.": "このアカウントには自動で完了できない追加の認証が必要です。",
+    "Another Codex login is already in progress. Try again in a moment.": "別の Codex ログインが進行中です。しばらくしてから再試行してください。",
+    "Codex login is unavailable on this server. Install Chromium and Xvfb.": "このサーバーでは Codex ログインを利用できません。Chromium と Xvfb をインストールしてください。",
+    "Codex login failed. Please try again.": "Codex ログインに失敗しました。もう一度お試しください。",
+    "JSON file": "JSON ファイル",
+    "Email & password": "メールアドレスとパスワード",
+    "Choose JSON files": "JSON ファイルを選択",
+    "TOTP secret": "TOTP シークレット",
+    "Signing in...": "サインイン中...",
+    "Sign in and add": "サインインして追加",
+    "Account added": "アカウントを追加しました",
+    "TOTP secret required": "TOTP シークレットが必要です",
+    "Optional. Required only when the account has an authenticator app enabled.": "任意。アカウントで認証アプリが有効な場合のみ必要です。",
+    "Enter an email address": "メールアドレスを入力してください",
+    "Enter a valid email address": "有効なメールアドレスを入力してください",
+    "Enter a password": "パスワードを入力してください"
   }
 }

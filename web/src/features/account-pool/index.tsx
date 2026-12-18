@@ -1,6 +1,24 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Gauge, Power, PowerOff, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { Gauge, Plus, Power, PowerOff, RefreshCw, Trash2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -17,7 +35,6 @@ import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
-  createCodexPoolAccount,
   deleteCodexPoolAccount,
   getCodexPoolAccounts,
   getCodexUsage,
@@ -28,9 +45,10 @@ import {
   type CodexPoolAccount,
 } from '@/features/channels/api'
 import { CodexUsageDialog } from '@/features/channels/components/dialogs/codex-usage-dialog'
-import { codexAuthFileToChannelKey } from '@/features/channels/lib/codex-auth'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
+
+import { AddAccountDialog } from './components/add-account-dialog'
 
 const EMPTY_ACCOUNTS: CodexPoolAccount[] = []
 
@@ -230,8 +248,8 @@ function PoolProxySettings() {
 export function AccountPool() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const fileInput = useRef<HTMLInputElement>(null)
   const [tab, setTab] = useState('codex')
+  const [addOpen, setAddOpen] = useState(false)
   const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState<number | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CodexPoolAccount | null>(
@@ -281,27 +299,6 @@ export function AccountPool() {
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ['account-pool'] })
-
-  async function upload(files: FileList | null) {
-    if (!files) return
-    let failed = 0
-    for (const file of files) {
-      try {
-        const credential = codexAuthFileToChannelKey(await file.text())
-        const response = await createCodexPoolAccount(credential, file.name)
-        if (!response.success) {
-          failed++
-          continue
-        }
-      } catch {
-        failed++
-      }
-    }
-    if (failed > 0) {
-      toast.error(t('Invalid credentials'))
-    }
-    await invalidate()
-  }
 
   async function action(id: number, operation: () => Promise<unknown>) {
     setBusy(id)
@@ -388,19 +385,8 @@ export function AccountPool() {
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />
-          <input
-            ref={fileInput}
-            hidden
-            type='file'
-            accept='.json,application/json'
-            multiple
-            onChange={(event) => {
-              void upload(event.target.files)
-              event.target.value = ''
-            }}
-          />
-          <Button onClick={() => fileInput.current?.click()}>
-            <Upload />
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus />
             {t('Add account')}
           </Button>
         </SectionPageLayout.Actions>
@@ -477,6 +463,11 @@ export function AccountPool() {
           if (usageTarget) await showUsage(usageTarget)
         }}
         isRefreshing={usageLoading}
+      />
+      <AddAccountDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdded={() => void invalidate()}
       />
     </>
   )
