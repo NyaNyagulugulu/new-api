@@ -8281,6 +8281,7 @@
     "Optional. Required only when the account has an authenticator app enabled.": "任意。アカウントで認証アプリが有効な場合のみ必要です。",
     "Enter an email address": "メールアドレスを入力してください",
     "Enter a valid email address": "有効なメールアドレスを入力してください",
-    "Enter a password": "パスワードを入力してください"
+    "Enter a password": "パスワードを入力してください",
+    "Global settings": "グローバル設定"
   }
 }

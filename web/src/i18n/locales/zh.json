@@ -8281,6 +8281,7 @@
     "Optional. Required only when the account has an authenticator app enabled.": "可选。仅当账号启用了身份验证器时填写。",
     "Enter an email address": "请输入邮箱地址",
     "Enter a valid email address": "请输入有效的邮箱地址",
-    "Enter a password": "请输入密码"
+    "Enter a password": "请输入密码",
+    "Global settings": "全局设置"
   }
 }

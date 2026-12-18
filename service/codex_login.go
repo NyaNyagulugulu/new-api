@@ -60,14 +60,14 @@ type codexLoginCallback struct {
 }
 
 type codexLoginPageSnapshot struct {
-	URL         string `json:"url"`
-	Title       string `json:"title"`
-	Text        string `json:"text"`
-	Alerts      string `json:"alerts"`
-	HasEmail    bool   `json:"hasEmail"`
-	HasPassword bool   `json:"hasPassword"`
-	HasCode     bool   `json:"hasCode"`
-	HasPersonal bool   `json:"hasPersonal"`
+	URL          string `json:"url"`
+	Title        string `json:"title"`
+	Text         string `json:"text"`
+	Alerts       string `json:"alerts"`
+	HasEmail     bool   `json:"hasEmail"`
+	HasPassword  bool   `json:"hasPassword"`
+	HasCode      bool   `json:"hasCode"`
+	HasWorkspace bool   `json:"hasWorkspace"`
 }
 
 const codexLoginSnapshotJS = `(() => {
@@ -85,24 +85,27 @@ const codexLoginSnapshotJS = `(() => {
     hasEmail: has(i => i.type === 'email' || i.name === 'email' || i.id.endsWith('-email') || (i.placeholder || '').trim().toLowerCase() === 'email address'),
     hasPassword: has(i => i.type === 'password'),
     hasCode: has(i => i.name === 'code' || i.autocomplete === 'one-time-code'),
-    hasPersonal: text.includes('Personal account')
+    hasWorkspace: text.includes('Personal account') || text.includes('Select a workspace')
   };
 })()`
 
-const codexLoginSelectPersonalJS = `(() => {
+const codexLoginSelectWorkspaceJS = `(() => {
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
-  const leaf = Array.from(document.querySelectorAll('label, span, div, p'))
-    .find(el => el.children.length === 0 && norm(el.textContent) === 'Personal account');
-  if (leaf) {
-    leaf.click();
-    return 'personal';
+  const radios = Array.from(document.querySelectorAll('input[type="radio"]'))
+    .filter(r => r.getClientRects().length > 0 || r.offsetWidth > 0 || r.offsetHeight > 0);
+  if (radios.length === 0) return 'none';
+  const labelOf = r => r.closest('label') || (r.id ? document.querySelector('label[for="' + CSS.escape(r.id) + '"]') : null);
+  const nonPersonal = radios.filter(r => {
+    const label = norm(labelOf(r)?.innerText || '').toLowerCase();
+    return label !== '' && !label.includes('personal account');
+  });
+  const checked = radios.find(r => r.checked);
+  const target = nonPersonal.find(r => r.checked) || nonPersonal[0] || checked || radios[0];
+  if (target && !target.checked) {
+    target.click();
+    return nonPersonal.includes(target) ? 'workspace' : 'first';
   }
-  const radios = Array.from(document.querySelectorAll('input[type="radio"]'));
-  if (radios.length && !radios.some(r => r.checked)) {
-    radios[0].click();
-    return 'first';
-  }
-  return 'none';
+  return 'default';
 })()`
 
 const codexLoginClickContinueJS = `(() => {
@@ -640,10 +643,10 @@ func LoginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 			continue
 		}
 
-		if snapshot.HasPersonal || strings.Contains(snapshot.URL, "/codex/consent") {
+		if snapshot.HasWorkspace || strings.Contains(snapshot.URL, "/codex/consent") {
 			if !consentSubmitted {
 				selectCtx, selectCancel := context.WithTimeout(browserCtx, 10*time.Second)
-				_, _ = chromedp.Run[string](selectCtx, chromedp.Evaluate[string](codexLoginSelectPersonalJS))
+				_, _ = chromedp.Run[string](selectCtx, chromedp.Evaluate[string](codexLoginSelectWorkspaceJS))
 				selectCancel()
 				time.Sleep(300 * time.Millisecond)
 				stepCtx, stepCancel := context.WithTimeout(browserCtx, 10*time.Second)

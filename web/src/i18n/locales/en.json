@@ -8281,6 +8281,7 @@
     "Optional. Required only when the account has an authenticator app enabled.": "Optional. Required only when the account has an authenticator app enabled.",
     "Enter an email address": "Enter an email address",
     "Enter a valid email address": "Enter a valid email address",
-    "Enter a password": "Enter a password"
+    "Enter a password": "Enter a password",
+    "Global settings": "Global settings"
   }
 }

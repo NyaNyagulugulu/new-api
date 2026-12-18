@@ -8281,6 +8281,7 @@
     "Optional. Required only when the account has an authenticator app enabled.": "Tùy chọn. Chỉ bắt buộc khi tài khoản đã bật ứng dụng xác thực.",
     "Enter an email address": "Nhập địa chỉ email",
     "Enter a valid email address": "Nhập địa chỉ email hợp lệ",
-    "Enter a password": "Nhập mật khẩu"
+    "Enter a password": "Nhập mật khẩu",
+    "Global settings": "Cài đặt chung"
   }
 }

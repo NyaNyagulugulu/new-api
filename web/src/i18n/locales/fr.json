@@ -8281,6 +8281,7 @@
     "Optional. Required only when the account has an authenticator app enabled.": "Facultatif. Requis uniquement si l'application d'authentification est activée sur le compte.",
     "Enter an email address": "Saisissez une adresse e-mail",
     "Enter a valid email address": "Saisissez une adresse e-mail valide",
-    "Enter a password": "Saisissez un mot de passe"
+    "Enter a password": "Saisissez un mot de passe",
+    "Global settings": "Paramètres globaux"
   }
 }

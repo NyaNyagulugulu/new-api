@@ -8281,6 +8281,7 @@
     "Optional. Required only when the account has an authenticator app enabled.": "Необязательно. Требуется только если в учетной записи включено приложение-аутентификатор.",
     "Enter an email address": "Введите адрес электронной почты",
     "Enter a valid email address": "Введите действительный адрес электронной почты",
-    "Enter a password": "Введите пароль"
+    "Enter a password": "Введите пароль",
+    "Global settings": "Глобальные настройки"
   }
 }

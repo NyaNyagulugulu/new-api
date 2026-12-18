@@ -30,6 +30,8 @@ vi.mock('@/features/channels/api', async (importOriginal) => {
   return {
     ...actual,
     getCodexPoolAccounts: vi.fn(),
+    getCodexPoolProxy: vi.fn(),
+    updateCodexPoolProxy: vi.fn(),
     createCodexPoolAccount: vi.fn(),
     getCodexUsage: vi.fn(),
     refreshCodexPoolAccount: vi.fn(),
@@ -55,6 +57,13 @@ beforeEach(() => {
   vi.mocked(channelApi.getCodexPoolAccounts).mockResolvedValue({
     success: true,
     data: { items: [account], total: 1 },
+  })
+  vi.mocked(channelApi.getCodexPoolProxy).mockResolvedValue({
+    success: true,
+    data: { proxy: 'http://127.0.0.1:7890' },
+  })
+  vi.mocked(channelApi.updateCodexPoolProxy).mockResolvedValue({
+    success: true,
   })
   vi.mocked(channelApi.getCodexUsage).mockResolvedValue({
     success: true,
@@ -104,6 +113,51 @@ describe('account pool', () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'Codex' }))
     expect(screen.getByText('legacy@example.com')).toBeInTheDocument()
+  })
+
+  test('opens global settings and saves the default proxy', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('legacy@example.com')
+    await user.click(screen.getByRole('button', { name: 'Global settings' }))
+    const input = await screen.findByLabelText('Default proxy')
+    await waitFor(() => expect(input).toHaveValue('http://127.0.0.1:7890'))
+    await user.clear(input)
+    await user.type(input, 'http://127.0.0.1:7891')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() =>
+      expect(channelApi.updateCodexPoolProxy).toHaveBeenCalledWith(
+        'http://127.0.0.1:7891'
+      )
+    )
+  })
+
+  test('counts only accounts whose expiry time has passed', async () => {
+    vi.mocked(channelApi.getCodexPoolAccounts).mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            ...account,
+            id: 1,
+            email: 'expired@example.com',
+            expired: '2020-01-01T00:00:00Z',
+          },
+          {
+            ...account,
+            id: 2,
+            email: 'active@example.com',
+            expired: '2999-01-01T00:00:00Z',
+          },
+        ],
+        total: 2,
+      },
+    })
+    renderPage()
+    await screen.findByText('expired@example.com')
+    expect(screen.getByText('Expired').nextElementSibling).toHaveTextContent(
+      '1'
+    )
   })
 
   test('uploads auth.json as a credential without exposing tokens in UI', async () => {

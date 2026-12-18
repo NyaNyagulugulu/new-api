@@ -16,11 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Gauge, Plus, Power, PowerOff, RefreshCw, Trash2 } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Gauge,
+  Plus,
+  Power,
+  PowerOff,
+  RefreshCw,
+  Settings,
+  Trash2,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EmptyState } from '@/components/empty-state'
@@ -31,15 +38,12 @@ import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   deleteCodexPoolAccount,
   getCodexPoolAccounts,
   getCodexUsage,
-  getCodexPoolProxy,
-  updateCodexPoolProxy,
   refreshCodexPoolAccount,
   updateCodexPoolAccountStatus,
   type CodexPoolAccount,
@@ -49,6 +53,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { AddAccountDialog } from './components/add-account-dialog'
+import { PoolProxySettingsDialog } from './components/pool-proxy-settings-dialog'
 
 const EMPTY_ACCOUNTS: CodexPoolAccount[] = []
 
@@ -199,57 +204,13 @@ function AccountRow(props: AccountRowProps) {
   )
 }
 
-function PoolProxySettings() {
-  const { t } = useTranslation()
-  const query = useQuery({
-    queryKey: ['account-pool', 'proxy'],
-    queryFn: async () => requireServerSuccess(await getCodexPoolProxy()),
-  })
-  const [draft, setDraft] = useState<string | null>(null)
-  const proxy = draft ?? query.data?.data?.proxy ?? ''
-  const mutation = useMutation({
-    mutationFn: () => updateCodexPoolProxy(proxy),
-    onSuccess: () => {
-      setDraft(null)
-      toast.success(t('Save changes'))
-    },
-    onError: (error) => handleServerError(error),
-  })
-  return (
-    <Card>
-      <CardContent className='flex flex-wrap items-end gap-3 p-4'>
-        <div className='min-w-48 flex-1'>
-          <Label htmlFor='pool-proxy'>{t('Default proxy')}</Label>
-          <Input
-            id='pool-proxy'
-            className='mt-2'
-            value={proxy}
-            placeholder='http://127.0.0.1:7890'
-            onChange={(event) => setDraft(event.target.value)}
-          />
-        </div>
-        <Button
-          variant='outline'
-          disabled={mutation.isPending || query.isLoading}
-          onClick={() => mutation.mutate()}
-        >
-          {t('Save changes')}
-        </Button>
-        <p className='text-muted-foreground w-full text-xs'>
-          {t(
-            'Used when a Codex account or Account Pool channel has no proxy configured.'
-          )}
-        </p>
-      </CardContent>
-    </Card>
-  )
-}
-
 export function AccountPool() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [tab, setTab] = useState('codex')
   const [addOpen, setAddOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [now] = useState(() => Date.now())
   const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState<number | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CodexPoolAccount | null>(
@@ -330,7 +291,11 @@ export function AccountPool() {
   const limited = accounts.filter(
     (account) => usageFor(usagesQuery.data?.[account.id]).limited
   ).length
-  const expired = accounts.filter((account) => account.expired !== '').length
+  const expired = accounts.filter((account) => {
+    if (!account.expired) return false
+    const timestamp = Date.parse(account.expired)
+    return Number.isFinite(timestamp) && timestamp <= now
+  }).length
   let accountsContent
   if (accountsQuery.isLoading) {
     accountsContent = <LoadingState className='mx-auto' />
@@ -385,6 +350,10 @@ export function AccountPool() {
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />
+          <Button variant='outline' onClick={() => setSettingsOpen(true)}>
+            <Settings />
+            {t('Global settings')}
+          </Button>
           <Button onClick={() => setAddOpen(true)}>
             <Plus />
             {t('Add account')}
@@ -411,7 +380,6 @@ export function AccountPool() {
               </Card>
             ) : (
               <>
-                <PoolProxySettings />
                 <div className='grid grid-cols-2 gap-3 md:grid-cols-4'>
                   {[
                     [t('Total'), accounts.length],
@@ -468,6 +436,10 @@ export function AccountPool() {
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdded={() => void invalidate()}
+      />
+      <PoolProxySettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
       />
     </>
   )

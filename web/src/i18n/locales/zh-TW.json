@@ -8281,6 +8281,7 @@
     "Optional. Required only when the account has an authenticator app enabled.": "選填。僅當帳號啟用驗證器應用程式時填寫。",
     "Enter an email address": "請輸入電子郵件地址",
     "Enter a valid email address": "請輸入有效的電子郵件地址",
-    "Enter a password": "請輸入密碼"
+    "Enter a password": "請輸入密碼",
+    "Global settings": "全域設定"
   }
 }
