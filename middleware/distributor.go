@@ -674,13 +674,15 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 		}
 	}
 	if channel.Type == constant.ChannelTypeAccountPool {
-		account, err := service.SelectPoolAccount(channel, modelName)
+		account, setting, err := service.SelectPoolAccount(channel, modelName)
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 		}
 		selected := *channel
-		selected.Key, selected.BaseURL = account.Key, account.BaseURL
-		selected.Setting = account.Setting
+		selected.Key = account.Key
+		baseURL := account.GetBaseURL()
+		selected.BaseURL = &baseURL
+		selected.SetSetting(setting)
 		channel = &selected
 		c.Set("pool_account_id", account.Id)
 		common.SetContextKey(c, constant.ContextKeyChannelName, channel.Name+" / "+account.Name)

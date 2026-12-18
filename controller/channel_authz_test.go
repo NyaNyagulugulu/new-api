@@ -17,6 +17,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay/channel/codex"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -235,9 +236,15 @@ func TestCodexAccountPool(t *testing.T) {
 			t.Cleanup(func() {
 				model.DB = old
 				defer sqlDB.Close()
-				require.NoError(t, db.Migrator().DropTable(&model.Channel{}, &model.SystemTask{}))
+				require.NoError(t, db.Migrator().DropTable(&model.Channel{}, &model.CodexAccount{}, &model.SystemTask{}))
 			})
 			require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.SystemTask{}))
+			require.NoError(t, db.Create(&model.Channel{Name: "existing", Type: 1, Key: "keep", Status: common.ChannelStatusEnabled}).Error)
+			require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.CodexAccount{}, &model.SystemTask{}))
+			require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.CodexAccount{}, &model.SystemTask{}))
+			var existing model.Channel
+			require.NoError(t, db.Where("name = ?", "existing").First(&existing).Error)
+			assert.Equal(t, "keep", existing.Key)
 			var version string
 			query := "SELECT version()"
 			if dialect == "sqlite" {
@@ -245,12 +252,17 @@ func TestCodexAccountPool(t *testing.T) {
 			}
 			require.NoError(t, db.Raw(query).Scan(&version).Error)
 			t.Log(version)
-			channels := []model.Channel{{Name: "regular", Type: 1, Key: "private", Status: 2}, {Name: "account", Type: constant.ChannelTypeCodex, Status: 2, Key: `{"account_id":"acct","access_token":"secret","refresh_token":"private","id_token":"x.eyJlbWFpbCI6ImFAZXhhbXBsZS5jb20ifQ.x"}`}, {Name: "bad", Type: constant.ChannelTypeCodex, Key: "broken"}}
+			channels := []model.Channel{{Name: "regular", Type: 1, Key: "private", Status: 2}}
 			require.NoError(t, db.Create(&channels).Error)
+			accounts := []model.CodexAccount{
+				{Name: "account", Email: "a@example.com", Key: `{"account_id":"acct","access_token":"secret","refresh_token":"private","id_token":"x.eyJlbWFpbCI6ImFAZXhhbXBsZS5jb20ifQ.x"}`, Models: "gpt-5*", Status: common.ChannelStatusEnabled},
+				{Name: "bad", Email: "bad@example.com", Key: "broken", Models: "gpt-5*", Status: common.ChannelStatusEnabled},
+			}
+			require.NoError(t, db.Create(&accounts).Error)
 			for _, tc := range []struct {
 				handler            gin.HandlerFunc
 				expected, excluded string
-			}{{ListCodexAccounts, "a@example.com", "regular"}, {GetAllChannels, "regular", `"account"`}} {
+			}{{ListCodexAccounts, "a@example.com", "regular"}, {GetAllChannels, "regular", "a@example.com"}} {
 				w := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(w)
 				c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
@@ -266,17 +278,47 @@ func TestCodexAccountPool(t *testing.T) {
 			count, err := model.DeleteDisabledChannel()
 			require.NoError(t, err)
 			assert.EqualValues(t, 1, count)
-			var saved model.Channel
-			require.NoError(t, db.First(&saved, channels[1].Id).Error)
-			assert.Equal(t, channels[1].Key, saved.Key)
+			var savedChannel model.Channel
+			assert.ErrorIs(t, db.First(&savedChannel, channels[0].Id).Error, gorm.ErrRecordNotFound)
+			var savedAccount model.CodexAccount
+			require.NoError(t, db.First(&savedAccount, accounts[0].Id).Error)
+			assert.Equal(t, accounts[0].Key, savedAccount.Key)
 		})
 	}
+}
+
+func TestInsertCodexPoolAccountUsesDedicatedTable(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.CodexAccount{}, &model.Ability{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+
+	account, err := insertCodexPoolAccount(&codex.OAuthKey{
+		AccessToken: "access",
+		AccountID:   "workspace",
+		Email:       "user@example.com",
+	}, "")
+	require.NoError(t, err)
+	require.Positive(t, account.Id)
+	require.Equal(t, "user@example.com", account.Name)
+	require.Equal(t, "user@example.com", account.Email)
+	require.Equal(t, "https://chatgpt.com", account.GetBaseURL())
+
+	var codexCount, channelCount, abilityCount int64
+	require.NoError(t, db.Model(&model.CodexAccount{}).Count(&codexCount).Error)
+	require.NoError(t, db.Model(&model.Channel{}).Count(&channelCount).Error)
+	require.NoError(t, db.Model(&model.Ability{}).Count(&abilityCount).Error)
+	require.Equal(t, int64(1), codexCount)
+	require.Equal(t, int64(0), channelCount)
+	require.Equal(t, int64(0), abilityCount)
 }
 
 func TestFetchPoolModelsRequiresEnabledAccount(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, database.AutoMigrate(&model.Channel{}))
+	require.NoError(t, database.AutoMigrate(&model.Channel{}, &model.CodexAccount{}))
 	old := model.DB
 	model.DB = database
 	t.Cleanup(func() { model.DB = old })

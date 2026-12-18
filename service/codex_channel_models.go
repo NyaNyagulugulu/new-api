@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 )
 
 func FetchCodexChannelModels(channel *model.Channel) ([]string, error) {
@@ -74,6 +75,69 @@ func fetchCodexChannelModels(
 		)
 		if refreshErr != nil {
 			return nil, fmt.Errorf("failed to refresh Codex channel credential: %w", refreshErr)
+		}
+		statusCode, models, err = FetchCodexModels(ctx, client, baseURL, &CodexOAuthKey{
+			AccessToken: refreshedKey.AccessToken,
+			AccountID:   refreshedKey.AccountID,
+		}, clientVersion)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if statusCode < http.StatusOK || statusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("upstream status: %d", statusCode)
+	}
+	return models, nil
+}
+
+func FetchCodexAccountModels(account *model.CodexAccount) ([]string, error) {
+	if account == nil {
+		return nil, fmt.Errorf("codex account is required")
+	}
+
+	proxy := CodexProxyForAccount(account)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	releaseClient, err := GetHttpClientWithProxy(proxy)
+	if err != nil {
+		return nil, err
+	}
+	clientVersion, err := GetLatestCodexClientVersion(ctx, releaseClient)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get Codex client version: %w", err)
+	}
+
+	client, err := GetHttpClientWithProxySettings(proxy, dto.ChannelSettings{Proxy: proxy})
+	if err != nil {
+		return nil, err
+	}
+	return fetchCodexAccountModels(ctx, account, account.GetBaseURL(), client, clientVersion)
+}
+
+func fetchCodexAccountModels(
+	ctx context.Context,
+	account *model.CodexAccount,
+	baseURL string,
+	client *http.Client,
+	clientVersion string,
+) ([]string, error) {
+	oauthKey, err := parseCodexOAuthKey(strings.TrimSpace(account.Key))
+	if err != nil {
+		return nil, err
+	}
+
+	statusCode, models, err := FetchCodexModels(ctx, client, baseURL, oauthKey, clientVersion)
+	if err != nil {
+		return nil, err
+	}
+	if statusCode == http.StatusUnauthorized {
+		if account.Id <= 0 {
+			return nil, fmt.Errorf("codex account credential expired; save the account before retrying model fetch")
+		}
+		refreshedKey, _, refreshErr := RefreshCodexAccountCredential(ctx, account.Id)
+		if refreshErr != nil {
+			return nil, fmt.Errorf("failed to refresh Codex account credential: %w", refreshErr)
 		}
 		statusCode, models, err = FetchCodexModels(ctx, client, baseURL, &CodexOAuthKey{
 			AccessToken: refreshedKey.AccessToken,

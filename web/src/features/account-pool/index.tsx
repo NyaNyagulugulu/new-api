@@ -42,8 +42,8 @@ import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   deleteCodexPoolAccount,
+  getCodexAccountUsage,
   getCodexPoolAccounts,
-  getCodexUsage,
   refreshCodexPoolAccount,
   updateCodexPoolAccountStatus,
   type CodexPoolAccount,
@@ -246,7 +246,7 @@ export function AccountPool() {
         await Promise.all(
           accounts.map(async (account) => {
             try {
-              const response = await getCodexUsage(account.id)
+              const response = await getCodexAccountUsage(account.id)
               return [account.id, (response.data || {}) as Usage]
             } catch {
               return [account.id, undefined]
@@ -278,7 +278,7 @@ export function AccountPool() {
     setUsageResponse(null)
     setUsageLoading(true)
     try {
-      const response = await getCodexUsage(account.id)
+      const response = await getCodexAccountUsage(account.id)
       setUsageResponse(response)
     } catch (error) {
       handleServerError(error, t('Failed to fetch usage'))
@@ -426,6 +426,7 @@ export function AccountPool() {
         onOpenChange={(open) => !open && setUsageTarget(null)}
         channelName={usageTarget?.name}
         channelId={usageTarget?.id}
+        usageScope='account'
         response={usageResponse}
         onRefresh={async () => {
           if (usageTarget) await showUsage(usageTarget)

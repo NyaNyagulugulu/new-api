@@ -80,7 +80,9 @@ import { createServerError, getServerMessage } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import {
+  getCodexAccountResetCredits,
   getCodexResetCredits,
+  resetCodexAccountUsage,
   resetCodexUsage,
   type CodexResetCreditsResponse,
 } from '../../api'
@@ -161,6 +163,7 @@ type CodexUsageDialogProps = {
   channelId?: number
   channelDisplayName?: string
   channelDisplayId?: string
+  usageScope?: 'channel' | 'account'
   response: CodexUsageDialogData | null
   onRefresh?: () => void | Promise<void>
   isRefreshing?: boolean
@@ -862,6 +865,7 @@ export function CodexUsageDialog({
   channelId,
   channelDisplayName,
   channelDisplayId,
+  usageScope = 'channel',
   response,
   onRefresh,
   isRefreshing,
@@ -936,7 +940,10 @@ export function CodexUsageDialog({
       setIsLoadingResetCredits(true)
       setResetCreditsError('')
       try {
-        const res = await getCodexResetCredits(channelId)
+        const res =
+          usageScope === 'account'
+            ? await getCodexAccountResetCredits(channelId)
+            : await getCodexResetCredits(channelId)
         if (!res.success) {
           throw createServerError(
             res,
@@ -954,7 +961,7 @@ export function CodexUsageDialog({
         setIsLoadingResetCredits(false)
       }
     },
-    [channelId, isLoadingResetCredits, resetCreditsResponse, t]
+    [channelId, isLoadingResetCredits, resetCreditsResponse, t, usageScope]
   )
 
   const handleResetCreditsOpenChange = (nextOpen: boolean) => {
@@ -988,7 +995,10 @@ export function CodexUsageDialog({
     setResetActionError('')
     setResetActionMessage('')
     try {
-      const res = await resetCodexUsage(channelId)
+      const res =
+        usageScope === 'account'
+          ? await resetCodexAccountUsage(channelId)
+          : await resetCodexUsage(channelId)
       if (!res.success) {
         throw createServerError(res, t('Failed to reset usage'))
       }

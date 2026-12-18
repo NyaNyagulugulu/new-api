@@ -7,22 +7,13 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 )
 
 const CodexPoolProxyOption = "codex_pool_proxy"
 
-// CodexProxyForChannel resolves the proxy used by Codex account operations:
-// the account's own proxy when configured, otherwise the pool-wide default.
-func CodexProxyForChannel(channel *model.Channel) string {
-	if channel == nil {
-		return ""
-	}
-	if proxy := strings.TrimSpace(channel.GetSetting().Proxy); proxy != "" {
-		return proxy
-	}
+func codexPoolProxyOption() string {
 	if model.DB == nil {
 		return ""
 	}
@@ -33,7 +24,28 @@ func CodexProxyForChannel(channel *model.Channel) string {
 	return strings.TrimSpace(proxy)
 }
 
-func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel, error) {
+// CodexProxyForChannel resolves the proxy used by Codex account operations:
+// the account's own proxy when configured, otherwise the pool-wide default.
+func CodexProxyForChannel(channel *model.Channel) string {
+	if channel == nil {
+		return ""
+	}
+	if proxy := strings.TrimSpace(channel.GetSetting().Proxy); proxy != "" {
+		return proxy
+	}
+	return codexPoolProxyOption()
+}
+
+func CodexProxyForAccount(account *model.CodexAccount) string {
+	if account != nil {
+		if proxy := strings.TrimSpace(account.Proxy); proxy != "" {
+			return proxy
+		}
+	}
+	return codexPoolProxyOption()
+}
+
+func SelectPoolAccount(channel *model.Channel, modelName string) (*model.CodexAccount, dto.ChannelSettings, error) {
 	mapped := modelName
 	if channel.ModelMapping != nil && *channel.ModelMapping != "" {
 		var mapping map[string]string
@@ -43,21 +55,21 @@ func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel
 			}
 		}
 	}
-	var accounts []model.Channel
-	if err := model.DB.Select("id,key,base_url,priority,weight,status,models,setting").Where("type = ? AND status = ?", constant.ChannelTypeCodex, 1).Find(&accounts).Error; err != nil {
-		return nil, err
+	var accounts []model.CodexAccount
+	if err := model.DB.Where("status = ?", common.ChannelStatusEnabled).Find(&accounts).Error; err != nil {
+		return nil, dto.ChannelSettings{}, err
 	}
 	matched := accounts[:0]
-	for _, account := range accounts {
-		for _, pattern := range account.GetModels() {
+	for i := range accounts {
+		for _, pattern := range accounts[i].GetModels() {
 			if poolModelMatches(pattern, mapped) {
-				matched = append(matched, account)
+				matched = append(matched, accounts[i])
 				break
 			}
 		}
 	}
 	if len(matched) == 0 {
-		return nil, fmt.Errorf("no enabled Codex account supports model %s (mapped to %s); enable a matching account in Account Pool", modelName, mapped)
+		return nil, dto.ChannelSettings{}, fmt.Errorf("no enabled Codex account supports model %s (mapped to %s); enable a matching account in Account Pool", modelName, mapped)
 	}
 	highest := matched[0].GetPriority()
 	for _, account := range matched[1:] {
@@ -72,20 +84,11 @@ func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel
 		}
 	}
 	selected := candidates[rand.IntN(len(candidates))]
-	key, err := model.GetChannelById(selected.Id, true)
-	if err != nil {
-		return nil, err
-	}
 	setting := channel.GetSetting()
 	setting.HTTPProtocol = dto.HTTPProtocolHTTP1
 	setting.HTTP2ConnectionShards = 1
-	_ = model.DB.Model(&model.Option{}).Where("key = ?", CodexPoolProxyOption).Select("value").Scan(&setting.Proxy).Error
-	key.SetSetting(setting)
-	if key.BaseURL == nil || strings.TrimSpace(*key.BaseURL) == "" {
-		baseURL := constant.GetChannelBaseURL(constant.ChannelTypeCodex)
-		key.BaseURL = &baseURL
-	}
-	return key, nil
+	setting.Proxy = codexPoolProxyOption()
+	return &selected, setting, nil
 }
 
 func poolModelMatches(pattern, name string) bool {
@@ -99,25 +102,16 @@ func poolModelMatches(pattern, name string) bool {
 }
 
 func FetchCodexPoolModels(ctx context.Context) ([]string, error) {
-	var accounts []model.Channel
-	if err := model.DB.Select("id,type,name,key,base_url,status,setting").Where("type = ? AND status = ?", constant.ChannelTypeCodex, common.ChannelStatusEnabled).Order("priority DESC, id ASC").Find(&accounts).Error; err != nil {
+	var accounts []model.CodexAccount
+	if err := model.DB.Where("status = ?", common.ChannelStatusEnabled).Order("priority DESC, id ASC").Find(&accounts).Error; err != nil {
 		return nil, err
 	}
 	if len(accounts) == 0 {
 		return nil, fmt.Errorf("no enabled Codex account is available for model discovery")
 	}
 	var lastErr error
-	for _, account := range accounts {
-		if account.BaseURL == nil || strings.TrimSpace(*account.BaseURL) == "" {
-			base := constant.GetChannelBaseURL(constant.ChannelTypeCodex)
-			account.BaseURL = &base
-		}
-		setting := account.GetSetting()
-		if setting.Proxy == "" {
-			setting.Proxy = CodexProxyForChannel(&account)
-		}
-		account.SetSetting(setting)
-		models, err := FetchCodexChannelModels(&account)
+	for i := range accounts {
+		models, err := FetchCodexAccountModels(&accounts[i])
 		if err == nil && len(models) > 0 {
 			return models, nil
 		}

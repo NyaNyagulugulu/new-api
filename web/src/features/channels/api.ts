@@ -570,6 +570,37 @@ export async function resetCodexUsage(
   return res.data
 }
 
+export async function getCodexAccountUsage(
+  accountId: number
+): Promise<CodexUsageResponse> {
+  const res = await api.get(
+    `/api/channel/pool/codex/${accountId}/usage`,
+    channelActionConfig({ disableDuplicate: true })
+  )
+  return res.data
+}
+
+export async function getCodexAccountResetCredits(
+  accountId: number
+): Promise<CodexResetCreditsResponse> {
+  const res = await api.get(
+    `/api/channel/pool/codex/${accountId}/usage/reset-credits`,
+    channelActionConfig({ disableDuplicate: true })
+  )
+  return res.data
+}
+
+export async function resetCodexAccountUsage(
+  accountId: number
+): Promise<CodexUsageResetResponse> {
+  const res = await api.post(
+    `/api/channel/pool/codex/${accountId}/usage/reset`,
+    {},
+    channelActionConfig({ disableDuplicate: true })
+  )
+  return res.data
+}
+
 // ============================================================================
 // Plugin Login
 // ============================================================================
@@ -960,7 +991,6 @@ export async function getPrefillGroups(
 
 export type CodexPoolAccount = {
   id: number
-  type: number
   name: string
   test_model?: string | null
   status: number

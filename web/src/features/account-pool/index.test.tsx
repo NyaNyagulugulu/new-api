@@ -33,7 +33,9 @@ vi.mock('@/features/channels/api', async (importOriginal) => {
     getCodexPoolProxy: vi.fn(),
     updateCodexPoolProxy: vi.fn(),
     createCodexPoolAccount: vi.fn(),
-    getCodexUsage: vi.fn(),
+    getCodexAccountUsage: vi.fn(),
+    getCodexAccountResetCredits: vi.fn(),
+    resetCodexAccountUsage: vi.fn(),
     refreshCodexPoolAccount: vi.fn(),
     updateCodexPoolAccountStatus: vi.fn(),
     deleteCodexPoolAccount: vi.fn(),
@@ -42,7 +44,6 @@ vi.mock('@/features/channels/api', async (importOriginal) => {
 
 const account = {
   id: 21,
-  type: 57,
   name: 'Legacy',
   status: 1,
   priority: 1,
@@ -65,7 +66,7 @@ beforeEach(() => {
   vi.mocked(channelApi.updateCodexPoolProxy).mockResolvedValue({
     success: true,
   })
-  vi.mocked(channelApi.getCodexUsage).mockResolvedValue({
+  vi.mocked(channelApi.getCodexAccountUsage).mockResolvedValue({
     success: true,
     data: {
       plan_type: 'plus',

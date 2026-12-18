@@ -13,9 +13,11 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel/codex"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func GetCodexChannelUsage(c *gin.Context) {
@@ -45,6 +47,33 @@ func ResetCodexChannelUsage(c *gin.Context) {
 	)
 }
 
+func GetCodexAccountUsage(c *gin.Context) {
+	fetchCodexAccountWhamData(
+		c,
+		service.FetchCodexWhamUsage,
+		common.LogText("failed to fetch codex usage"),
+		"Failed to fetch usage. Please try again later",
+	)
+}
+
+func GetCodexAccountRateLimitResetCredits(c *gin.Context) {
+	fetchCodexAccountWhamData(
+		c,
+		service.FetchCodexWhamRateLimitResetCredits,
+		common.LogText("failed to fetch codex reset credits"),
+		"Failed to fetch reset credit details. Please try again later",
+	)
+}
+
+func ResetCodexAccountUsage(c *gin.Context) {
+	fetchCodexAccountWhamData(
+		c,
+		service.ConsumeCodexWhamRateLimitResetCredit,
+		common.LogText("failed to reset codex usage"),
+		"Failed to reset usage. Please try again later",
+	)
+}
+
 type codexWhamFetchFunc func(
 	ctx context.Context,
 	client *http.Client,
@@ -52,6 +81,28 @@ type codexWhamFetchFunc func(
 	accessToken string,
 	accountID string,
 ) (statusCode int, body []byte, err error)
+
+func writeCodexWhamResponse(c *gin.Context, statusCode int, body []byte) {
+	ok := statusCode >= 200 && statusCode < 300
+	if !ok {
+		body = []byte(common.PublicErrorFieldsJSON(string(body)))
+	}
+	var payload any
+	if common.Unmarshal(body, &payload) != nil {
+		payload = string(body)
+	}
+
+	resp := gin.H{
+		"success":         ok,
+		"message":         "",
+		"upstream_status": statusCode,
+		"data":            payload,
+	}
+	if !ok {
+		resp["message"] = fmt.Sprintf("upstream status: %d", statusCode)
+	}
+	c.JSON(http.StatusOK, resp)
+}
 
 func fetchCodexChannelWhamData(
 	c *gin.Context,
@@ -151,50 +202,114 @@ func fetchCodexChannelWhamData(
 		}
 	}
 
-	ok := statusCode >= 200 && statusCode < 300
-	if !ok {
-		body = []byte(common.PublicErrorFieldsJSON(string(body)))
-	}
-	var payload any
-	if common.Unmarshal(body, &payload) != nil {
-		payload = string(body)
+	writeCodexWhamResponse(c, statusCode, body)
+}
+
+func fetchCodexAccountWhamData(
+	c *gin.Context,
+	fetch codexWhamFetchFunc,
+	logPrefix string,
+	userMessage string,
+) {
+	accountId, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		common.ApiError(c, fmt.Errorf("invalid account id: %w", err))
+		return
 	}
 
-	resp := gin.H{
-		"success":         ok,
-		"message":         "",
-		"upstream_status": statusCode,
-		"data":            payload,
+	account, err := model.GetCodexAccountById(accountId)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "codex account not found"})
+			return
+		}
+		common.ApiError(c, err)
+		return
 	}
-	if !ok {
-		resp["message"] = fmt.Sprintf("upstream status: %d", statusCode)
+
+	oauthKey, err := codex.ParseOAuthKey(strings.TrimSpace(account.Key))
+	if err != nil {
+		common.SysError(common.LogText("failed to parse oauth key: %s", err.Error()))
+		common.ApiErrorT(c, "Failed to parse credentials. Please check the account configuration")
+		return
 	}
-	c.JSON(http.StatusOK, resp)
+	accessToken := strings.TrimSpace(oauthKey.AccessToken)
+	accountID := strings.TrimSpace(oauthKey.AccountID)
+	if accessToken == "" {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "codex account: access_token is required"})
+		return
+	}
+	if accountID == "" {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "codex account: account_id is required"})
+		return
+	}
+
+	proxy := service.CodexProxyForAccount(account)
+	client, err := service.GetHttpClientWithProxySettings(proxy, dto.ChannelSettings{Proxy: proxy})
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+
+	statusCode, body, err := fetch(ctx, client, account.GetBaseURL(), accessToken, accountID)
+	if err != nil {
+		common.SysError(logPrefix + ": " + err.Error())
+		common.ApiErrorT(c, userMessage)
+		return
+	}
+
+	if (statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden) && strings.TrimSpace(oauthKey.RefreshToken) != "" {
+		refreshed, _, refreshErr := service.RefreshCodexAccountCredential(c.Request.Context(), account.Id)
+		if refreshErr == nil {
+			accessToken = strings.TrimSpace(refreshed.AccessToken)
+			if refreshedAccountID := strings.TrimSpace(refreshed.AccountID); refreshedAccountID != "" {
+				accountID = refreshedAccountID
+			}
+
+			ctx2, cancel2 := context.WithTimeout(c.Request.Context(), 15*time.Second)
+			defer cancel2()
+			statusCode, body, err = fetch(ctx2, client, account.GetBaseURL(), accessToken, accountID)
+			if err != nil {
+				common.SysError(common.LogText("%s after refresh: %s", logPrefix, err.Error()))
+				common.ApiErrorT(c, userMessage)
+				return
+			}
+		}
+	}
+
+	writeCodexWhamResponse(c, statusCode, body)
 }
 
 // ListCodexAccounts returns display metadata only. JWT claims are labels, never
-// proof of identity. Do not serialize the credential or the full channel here.
+// proof of identity. Do not serialize the credential or the full account here.
 func ListCodexAccounts(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	page := common.GetPageQuery(c)
-	query := model.DB.Model(&model.Channel{}).Where("type = ?", constant.ChannelTypeCodex)
+	query := model.DB.Model(&model.CodexAccount{})
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	var rows []model.Channel
-	if err := query.Select("id", "type", "name", "test_model", "status", "priority", "group", "models", "key").Order("id DESC").Limit(page.GetPageSize()).Offset(page.GetStartIdx()).Find(&rows).Error; err != nil {
+	var rows []model.CodexAccount
+	if err := query.Order("id DESC").Limit(page.GetPageSize()).Offset(page.GetStartIdx()).Find(&rows).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	items := make([]gin.H, 0, len(rows))
-	for _, row := range rows {
-		email, expired := "", ""
+	for i := range rows {
+		row := &rows[i]
+		email, expired := strings.TrimSpace(row.Email), ""
 		key, err := codex.ParseOAuthKey(row.Key)
 		valid := err == nil && strings.TrimSpace(key.AccessToken) != "" && strings.TrimSpace(key.AccountID) != ""
 		if err == nil {
-			email, expired = strings.TrimSpace(key.Email), key.Expired
+			expired = key.Expired
+			if email == "" {
+				email = strings.TrimSpace(key.Email)
+			}
 			if email == "" {
 				email, _ = service.ExtractEmailFromJWT(key.IDToken)
 			}
@@ -202,41 +317,60 @@ func ListCodexAccounts(c *gin.Context) {
 				email, _ = service.ExtractEmailFromJWT(key.AccessToken)
 			}
 		}
-		items = append(items, gin.H{"id": row.Id, "type": row.Type, "name": row.Name, "test_model": row.TestModel, "status": row.Status, "priority": row.GetPriority(), "weight": row.GetWeight(), "base_url": row.GetBaseURL(), "proxy": row.GetSetting().Proxy, "pool_group": row.GetSetting().PoolGroup, "group": row.Group, "models": row.Models, "email": email, "expired": expired, "valid": valid, "disabled_reason": func() string { info := row.GetOtherInfo(); reason, _ := info["status_reason"].(string); return reason }()})
+		items = append(items, gin.H{
+			"id":              row.Id,
+			"name":            row.Name,
+			"test_model":      row.TestModel,
+			"status":          row.Status,
+			"priority":        row.GetPriority(),
+			"weight":          row.GetWeight(),
+			"base_url":        row.GetBaseURL(),
+			"proxy":           row.Proxy,
+			"pool_group":      row.PoolGroup,
+			"group":           row.Group,
+			"models":          row.Models,
+			"email":           email,
+			"expired":         expired,
+			"valid":           valid,
+			"disabled_reason": row.DisabledReason,
+		})
 	}
 	common.ApiSuccess(c, gin.H{"items": items, "total": total})
 }
 
-func resolveCodexAccount(c *gin.Context) (*model.Channel, error) {
+func resolveCodexAccount(c *gin.Context) (*model.CodexAccount, error) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
 		return nil, fmt.Errorf("invalid account ID")
 	}
-	ch, err := model.GetChannelById(id, true)
+	account, err := model.GetCodexAccountById(id)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("Codex account not found")
+		}
 		return nil, err
 	}
-	if ch == nil || ch.Type != constant.ChannelTypeCodex {
+	if account == nil {
 		return nil, fmt.Errorf("Codex account not found")
 	}
-	return ch, nil
+	return account, nil
 }
 
-func parseCodexPoolCredential(raw string) (string, error) {
+func parseCodexPoolCredential(raw string) (*codex.OAuthKey, error) {
 	key, err := codex.ParseOAuthKey(strings.TrimSpace(raw))
 	if err != nil || strings.TrimSpace(key.AccessToken) == "" || strings.TrimSpace(key.AccountID) == "" {
-		return "", fmt.Errorf("auth.json must include access_token and account_id")
+		return nil, fmt.Errorf("auth.json must include access_token and account_id")
 	}
 	key.AccessToken = strings.TrimSpace(key.AccessToken)
 	key.AccountID = strings.TrimSpace(key.AccountID)
+	key.Email = strings.TrimSpace(key.Email)
 	if key.Email == "" {
 		key.Email, _ = service.ExtractEmailFromJWT(key.IDToken)
 	}
 	if key.Email == "" {
 		key.Email, _ = service.ExtractEmailFromJWT(key.AccessToken)
 	}
-	encoded, err := common.Marshal(key)
-	return string(encoded), err
+	return key, nil
 }
 
 func codexPoolAccountName(key *codex.OAuthKey, requested string) string {
@@ -251,32 +385,38 @@ func codexPoolAccountName(key *codex.OAuthKey, requested string) string {
 	return name
 }
 
-func insertCodexPoolAccount(key *codex.OAuthKey, name string) (*model.Channel, error) {
+func insertCodexPoolAccount(key *codex.OAuthKey, name string) (*model.CodexAccount, error) {
+	if key == nil {
+		return nil, fmt.Errorf("credential is required")
+	}
+	if strings.TrimSpace(key.Email) == "" {
+		if email, ok := service.ExtractEmailFromJWT(key.IDToken); ok {
+			key.Email = email
+		}
+		if strings.TrimSpace(key.Email) == "" {
+			if email, ok := service.ExtractEmailFromJWT(key.AccessToken); ok {
+				key.Email = email
+			}
+		}
+	}
 	encoded, err := common.Marshal(key)
 	if err != nil {
 		return nil, err
 	}
-	base := constant.GetChannelBaseURL(constant.ChannelTypeCodex)
-	priority := int64(0)
-	autoBan := 1
-	poolSetting := `{"pool_group":"default"}`
-	ch := model.Channel{
-		Type:     constant.ChannelTypeCodex,
-		Name:     codexPoolAccountName(key, name),
-		Key:      string(encoded),
-		BaseURL:  &base,
-		Models:   "gpt-5*",
-		Group:    "default",
-		Status:   common.ChannelStatusEnabled,
-		Priority: &priority,
-		AutoBan:  &autoBan,
-		Setting:  &poolSetting,
+	account := model.CodexAccount{
+		Name:      codexPoolAccountName(key, name),
+		Email:     strings.TrimSpace(key.Email),
+		Key:       string(encoded),
+		BaseURL:   constant.GetChannelBaseURL(constant.ChannelTypeCodex),
+		Models:    "gpt-5*",
+		Group:     "default",
+		PoolGroup: "default",
+		Status:    common.ChannelStatusEnabled,
 	}
-	if err := ch.Insert(); err != nil {
+	if err := account.Insert(); err != nil {
 		return nil, err
 	}
-	model.InitChannelCache()
-	return &ch, nil
+	return &account, nil
 }
 
 func CreateCodexAccount(c *gin.Context) {
@@ -288,18 +428,17 @@ func CreateCodexAccount(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	encoded, err := parseCodexPoolCredential(req.Credential)
+	key, err := parseCodexPoolCredential(req.Credential)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	key, _ := codex.ParseOAuthKey(encoded)
-	ch, err := insertCodexPoolAccount(key, req.Name)
+	account, err := insertCodexPoolAccount(key, req.Name)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"id": ch.Id})
+	common.ApiSuccess(c, gin.H{"id": account.Id})
 }
 
 func LoginCodexAccount(c *gin.Context) {
@@ -342,12 +481,12 @@ func LoginCodexAccount(c *gin.Context) {
 		Type:         key.Type,
 		Expired:      key.Expired,
 	}
-	ch, err := insertCodexPoolAccount(oauthKey, "")
+	account, err := insertCodexPoolAccount(oauthKey, "")
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"id": ch.Id, "email": oauthKey.Email, "name": ch.Name})
+	common.ApiSuccess(c, gin.H{"id": account.Id, "email": oauthKey.Email, "name": account.Name})
 }
 
 func writeCodexLoginError(c *gin.Context, err error) {
@@ -370,8 +509,9 @@ func writeCodexLoginError(c *gin.Context, err error) {
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Codex login failed. Please try again."), gin.H{"code": "codex_login_failed"})
 	}
 }
+
 func UpdateCodexAccount(c *gin.Context) {
-	ch, err := resolveCodexAccount(c)
+	account, err := resolveCodexAccount(c)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -392,86 +532,80 @@ func UpdateCodexAccount(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if req.Status != nil && (*req.Status == common.ChannelStatusEnabled || *req.Status == common.ChannelStatusManuallyDisabled) {
-		ch.Status = *req.Status
-		if err := ch.Update(); err != nil {
-			common.ApiError(c, err)
+	updates := map[string]any{}
+	if req.Status != nil {
+		if *req.Status != common.ChannelStatusEnabled && *req.Status != common.ChannelStatusManuallyDisabled {
+			common.ApiError(c, fmt.Errorf("invalid account status"))
 			return
 		}
-	} else if req.Status != nil {
-		common.ApiError(c, fmt.Errorf("invalid account status"))
-		return
+		updates["status"] = *req.Status
+		if *req.Status == common.ChannelStatusEnabled {
+			updates["disabled_reason"] = ""
+		}
 	}
 	if req.PoolGroup != nil && strings.TrimSpace(*req.PoolGroup) != "" {
-		setting := ch.GetSetting()
-		setting.PoolGroup = strings.TrimSpace(*req.PoolGroup)
-		ch.SetSetting(setting)
+		updates["pool_group"] = strings.TrimSpace(*req.PoolGroup)
 	}
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
-		ch.Name = strings.TrimSpace(*req.Name)
+		updates["name"] = strings.TrimSpace(*req.Name)
 	}
 	if req.Models != nil {
-		ch.Models = *req.Models
+		updates["models"] = *req.Models
 	}
 	if req.Group != nil && strings.TrimSpace(*req.Group) != "" {
-		ch.Group = strings.TrimSpace(*req.Group)
+		updates["group"] = strings.TrimSpace(*req.Group)
 	}
 	if req.Priority != nil {
-		ch.Priority = req.Priority
+		updates["priority"] = *req.Priority
 	}
 	if req.Weight != nil {
-		ch.Weight = req.Weight
+		updates["weight"] = *req.Weight
 	}
 	if req.BaseURL != nil {
-		value := strings.TrimSpace(*req.BaseURL)
-		ch.BaseURL = &value
+		updates["base_url"] = strings.TrimSpace(*req.BaseURL)
 	}
 	if req.TestModel != nil {
-		value := strings.TrimSpace(*req.TestModel)
-		ch.TestModel = &value
+		updates["test_model"] = strings.TrimSpace(*req.TestModel)
 	}
 	if req.Proxy != nil {
-		setting := ch.GetSetting()
-		setting.Proxy = strings.TrimSpace(*req.Proxy)
-		encoded, err := common.Marshal(setting)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		value := string(encoded)
-		ch.Setting = &value
+		updates["proxy"] = strings.TrimSpace(*req.Proxy)
 	}
-	if err := ch.Update(); err != nil {
+	if err := model.UpdateCodexAccount(account.Id, updates); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	model.InitChannelCache()
-	common.ApiSuccess(c, gin.H{"id": ch.Id})
+	common.ApiSuccess(c, gin.H{"id": account.Id})
 }
+
 func DeleteCodexAccount(c *gin.Context) {
-	ch, err := resolveCodexAccount(c)
+	account, err := resolveCodexAccount(c)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	if err = ch.Delete(); err != nil {
+	if err := model.DeleteCodexAccountById(account.Id); err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	common.ApiSuccess(c, nil)
 }
+
 func RefreshCodexAccount(c *gin.Context) {
-	ch, err := resolveCodexAccount(c)
+	account, err := resolveCodexAccount(c)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	key, _, err := service.RefreshCodexChannelCredential(c.Request.Context(), ch.Id, service.CodexCredentialRefreshOptions{ResetCaches: true})
+	key, _, err := service.RefreshCodexAccountCredential(c.Request.Context(), account.Id)
 	if err != nil {
 		common.ApiErrorT(c, "Refresh failed")
 		return
 	}
-	common.ApiSuccess(c, gin.H{"email": key.Email, "expired": key.Expired})
+	email := strings.TrimSpace(key.Email)
+	if email == "" {
+		email = strings.TrimSpace(account.Email)
+	}
+	common.ApiSuccess(c, gin.H{"email": email, "expired": key.Expired})
 }
 
 func GetCodexPoolProxy(c *gin.Context) {
@@ -483,6 +617,7 @@ func GetCodexPoolProxy(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	common.ApiSuccess(c, gin.H{"proxy": value})
 }
+
 func UpdateCodexPoolProxy(c *gin.Context) {
 	var req struct {
 		Proxy string `json:"proxy"`

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 
@@ -65,37 +64,30 @@ func runCodexCredentialAutoRefreshOnce() {
 
 	offset := 0
 	for {
-		var channels []*model.Channel
+		var accounts []*model.CodexAccount
 		err := model.DB.
-			Select("id", "name", "key", "status", "channel_info").
-			Where("type = ? AND (status = ? OR status = ?)",
-				constant.ChannelTypeCodex,
-				common.ChannelStatusEnabled,
-				common.ChannelStatusAutoDisabled,
-			).
+			Select("id", "name", "key", "status").
+			Where("status = ? OR status = ?", common.ChannelStatusEnabled, common.ChannelStatusAutoDisabled).
 			Order("id asc").
 			Limit(codexCredentialRefreshBatchSize).
 			Offset(offset).
-			Find(&channels).Error
+			Find(&accounts).Error
 		if err != nil {
-			logger.LogError(ctx, common.LogText("codex credential auto-refresh: query channels failed: %v", err))
+			logger.LogError(ctx, common.LogText("codex credential auto-refresh: query accounts failed: %v", err))
 			return
 		}
-		if len(channels) == 0 {
+		if len(accounts) == 0 {
 			break
 		}
 		offset += codexCredentialRefreshBatchSize
 
-		for _, ch := range channels {
-			if ch == nil {
+		for _, account := range accounts {
+			if account == nil {
 				continue
 			}
 			scanned++
-			if ch.ChannelInfo.IsMultiKey {
-				continue
-			}
 
-			rawKey := strings.TrimSpace(ch.Key)
+			rawKey := strings.TrimSpace(account.Key)
 			if rawKey == "" {
 				continue
 			}
@@ -117,27 +109,16 @@ func runCodexCredentialAutoRefreshOnce() {
 			}
 
 			refreshCtx, cancel := context.WithTimeout(ctx, codexCredentialRefreshTimeout)
-			newKey, _, err := RefreshCodexChannelCredential(refreshCtx, ch.Id, CodexCredentialRefreshOptions{ResetCaches: false})
+			newKey, _, err := RefreshCodexAccountCredential(refreshCtx, account.Id)
 			cancel()
 			if err != nil {
-				logger.LogWarn(ctx, common.LogText("codex credential auto-refresh: channel_id=%d name=%s refresh failed: %v", ch.Id, ch.Name, err))
+				logger.LogWarn(ctx, common.LogText("codex credential auto-refresh: account_id=%d name=%s refresh failed: %v", account.Id, account.Name, err))
 				continue
 			}
 
 			refreshed++
-			logger.LogInfo(ctx, common.LogText("codex credential auto-refresh: channel_id=%d name=%s refreshed, expires_at=%s", ch.Id, ch.Name, newKey.Expired))
+			logger.LogInfo(ctx, common.LogText("codex credential auto-refresh: account_id=%d name=%s refreshed, expires_at=%s", account.Id, account.Name, newKey.Expired))
 		}
-	}
-
-	if refreshed > 0 {
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.LogWarn(ctx, common.LogText("codex credential auto-refresh: InitChannelCache panic: %v", r))
-				}
-			}()
-			model.InitChannelCache()
-		}()
 	}
 
 	if common.DebugEnabled {
