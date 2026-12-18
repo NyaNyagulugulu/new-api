@@ -20,12 +20,13 @@ func FetchCodexChannelModels(channel *model.Channel) ([]string, error) {
 	}
 
 	setting := channel.GetSetting()
+	proxy := CodexProxyForChannel(channel)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
 	// The GitHub release lookup is not an upstream request; it always verifies
 	// certificates, whatever the channel's TLS setting says.
-	releaseClient, err := GetHttpClientWithProxy(setting.Proxy)
+	releaseClient, err := GetHttpClientWithProxy(proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +35,7 @@ func FetchCodexChannelModels(channel *model.Channel) ([]string, error) {
 		return nil, fmt.Errorf("failed to get Codex client version: %w", err)
 	}
 
-	client, err := GetHttpClientWithProxySettings(setting.Proxy, setting)
+	client, err := GetHttpClientWithProxySettings(proxy, setting)
 	if err != nil {
 		return nil, err
 	}

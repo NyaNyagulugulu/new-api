@@ -101,7 +101,8 @@ func fetchCodexChannelWhamData(
 	}
 
 	setting := ch.GetSetting()
-	client, err := service.GetHttpClientWithProxySettings(setting.Proxy, setting)
+	proxy := service.CodexProxyForChannel(ch)
+	client, err := service.GetHttpClientWithProxySettings(proxy, setting)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -121,7 +122,7 @@ func fetchCodexChannelWhamData(
 		refreshCtx, refreshCancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 		defer refreshCancel()
 
-		res, refreshErr := service.RefreshCodexOAuthTokenWithProxy(refreshCtx, oauthKey.RefreshToken, setting.Proxy)
+		res, refreshErr := service.RefreshCodexOAuthTokenWithProxy(refreshCtx, oauthKey.RefreshToken, proxy)
 		if refreshErr == nil {
 			oauthKey.AccessToken = res.AccessToken
 			oauthKey.RefreshToken = res.RefreshToken
@@ -316,7 +317,7 @@ func LoginCodexAccount(c *gin.Context) {
 		return
 	}
 	proxy := ""
-	if err := model.DB.Model(&model.Option{}).Where("key = ?", codexPoolProxyOption).Select("value").Scan(&proxy).Error; err != nil {
+	if err := model.DB.Model(&model.Option{}).Where("key = ?", service.CodexPoolProxyOption).Select("value").Scan(&proxy).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -473,11 +474,9 @@ func RefreshCodexAccount(c *gin.Context) {
 	common.ApiSuccess(c, gin.H{"email": key.Email, "expired": key.Expired})
 }
 
-const codexPoolProxyOption = "codex_pool_proxy"
-
 func GetCodexPoolProxy(c *gin.Context) {
 	value := ""
-	if err := model.DB.Model(&model.Option{}).Where("key = ?", codexPoolProxyOption).Select("value").Scan(&value).Error; err != nil {
+	if err := model.DB.Model(&model.Option{}).Where("key = ?", service.CodexPoolProxyOption).Select("value").Scan(&value).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -496,7 +495,7 @@ func UpdateCodexPoolProxy(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if err := model.UpdateOption(codexPoolProxyOption, strings.TrimSpace(req.Proxy)); err != nil {
+	if err := model.UpdateOption(service.CodexPoolProxyOption, strings.TrimSpace(req.Proxy)); err != nil {
 		common.ApiError(c, err)
 		return
 	}

@@ -1,23 +1,43 @@
 package service
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"strings"
 
-	"context"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 )
 
+const CodexPoolProxyOption = "codex_pool_proxy"
+
+// CodexProxyForChannel resolves the proxy used by Codex account operations:
+// the account's own proxy when configured, otherwise the pool-wide default.
+func CodexProxyForChannel(channel *model.Channel) string {
+	if channel == nil {
+		return ""
+	}
+	if proxy := strings.TrimSpace(channel.GetSetting().Proxy); proxy != "" {
+		return proxy
+	}
+	if model.DB == nil {
+		return ""
+	}
+	var proxy string
+	if err := model.DB.Model(&model.Option{}).Where("key = ?", CodexPoolProxyOption).Select("value").Scan(&proxy).Error; err != nil {
+		return ""
+	}
+	return strings.TrimSpace(proxy)
+}
+
 func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel, error) {
 	mapped := modelName
 	if channel.ModelMapping != nil && *channel.ModelMapping != "" {
 		var mapping map[string]string
-		if json.Unmarshal([]byte(*channel.ModelMapping), &mapping) == nil {
+		if common.Unmarshal([]byte(*channel.ModelMapping), &mapping) == nil {
 			if target := strings.TrimSpace(mapping[modelName]); target != "" {
 				mapped = target
 			}
@@ -59,7 +79,7 @@ func SelectPoolAccount(channel *model.Channel, modelName string) (*model.Channel
 	setting := channel.GetSetting()
 	setting.HTTPProtocol = dto.HTTPProtocolHTTP1
 	setting.HTTP2ConnectionShards = 1
-	_ = model.DB.Model(&model.Option{}).Where("key = ?", "codex_pool_proxy").Select("value").Scan(&setting.Proxy).Error
+	_ = model.DB.Model(&model.Option{}).Where("key = ?", CodexPoolProxyOption).Select("value").Scan(&setting.Proxy).Error
 	key.SetSetting(setting)
 	if key.BaseURL == nil || strings.TrimSpace(*key.BaseURL) == "" {
 		baseURL := constant.GetChannelBaseURL(constant.ChannelTypeCodex)
@@ -94,7 +114,7 @@ func FetchCodexPoolModels(ctx context.Context) ([]string, error) {
 		}
 		setting := account.GetSetting()
 		if setting.Proxy == "" {
-			_ = model.DB.Model(&model.Option{}).Where("key = ?", "codex_pool_proxy").Select("value").Scan(&setting.Proxy).Error
+			setting.Proxy = CodexProxyForChannel(&account)
 		}
 		account.SetSetting(setting)
 		models, err := FetchCodexChannelModels(&account)

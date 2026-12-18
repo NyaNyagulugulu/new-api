@@ -79,3 +79,18 @@ func TestSelectPoolAccountUsesGlobalProxy(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "http://global.invalid:7890", account.GetSetting().Proxy)
 }
+
+func TestCodexProxyForChannelFallsBackToPoolProxy(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Option{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+	require.NoError(t, db.Create(&model.Option{Key: CodexPoolProxyOption, Value: "http://global.invalid:7890"}).Error)
+
+	accountProxy := `{"proxy":"http://account.invalid:7890"}`
+	require.Equal(t, "http://account.invalid:7890", CodexProxyForChannel(&model.Channel{Setting: &accountProxy}))
+	require.Equal(t, "http://global.invalid:7890", CodexProxyForChannel(&model.Channel{}))
+	require.Empty(t, CodexProxyForChannel(nil))
+}
