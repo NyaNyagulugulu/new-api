@@ -4,14 +4,17 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/gin-gonic/gin"
 )
 
 const CodexPoolProxyOption = "codex_pool_proxy"
+const ginKeyPoolAccountTried = "pool_account_tried"
 
 func codexPoolProxyOption() string {
 	if model.DB == nil {
@@ -45,7 +48,7 @@ func CodexProxyForAccount(account *model.CodexAccount) string {
 	return codexPoolProxyOption()
 }
 
-func SelectPoolAccount(channel *model.Channel, modelName string) (*model.CodexAccount, dto.ChannelSettings, error) {
+func SelectPoolAccount(channel *model.Channel, modelName string, excludedAccountIDs []int) (*model.CodexAccount, dto.ChannelSettings, error) {
 	mapped := modelName
 	if channel.ModelMapping != nil && *channel.ModelMapping != "" {
 		var mapping map[string]string
@@ -60,15 +63,28 @@ func SelectPoolAccount(channel *model.Channel, modelName string) (*model.CodexAc
 		return nil, dto.ChannelSettings{}, err
 	}
 	matched := accounts[:0]
+	hasModelMatch := false
 	for i := range accounts {
+		modelMatched := false
 		for _, pattern := range accounts[i].GetModels() {
 			if poolModelMatches(pattern, mapped) {
-				matched = append(matched, accounts[i])
+				modelMatched = true
 				break
 			}
 		}
+		if !modelMatched {
+			continue
+		}
+		hasModelMatch = true
+		if slices.Contains(excludedAccountIDs, accounts[i].Id) {
+			continue
+		}
+		matched = append(matched, accounts[i])
 	}
 	if len(matched) == 0 {
+		if hasModelMatch {
+			return nil, dto.ChannelSettings{}, fmt.Errorf("all enabled Codex accounts supporting model %s have been tried", modelName)
+		}
 		return nil, dto.ChannelSettings{}, fmt.Errorf("no enabled Codex account supports model %s (mapped to %s); enable a matching account in Account Pool", modelName, mapped)
 	}
 	highest := matched[0].GetPriority()
@@ -89,6 +105,40 @@ func SelectPoolAccount(channel *model.Channel, modelName string) (*model.CodexAc
 	setting.HTTP2ConnectionShards = 1
 	setting.Proxy = codexPoolProxyOption()
 	return &selected, setting, nil
+}
+
+// SelectPoolAccountForRequest selects an account that has not failed in this
+// request yet, then records it so the next retry can move to another account.
+func SelectPoolAccountForRequest(c *gin.Context, channel *model.Channel, modelName string) (*model.CodexAccount, dto.ChannelSettings, error) {
+	account, setting, err := SelectPoolAccount(channel, modelName, poolAccountTriedIDs(c))
+	if err != nil {
+		return nil, setting, err
+	}
+	markPoolAccountTried(c, account.Id)
+	return account, setting, nil
+}
+
+func poolAccountTriedIDs(c *gin.Context) []int {
+	if c == nil {
+		return nil
+	}
+	value, ok := c.Get(ginKeyPoolAccountTried)
+	if !ok {
+		return nil
+	}
+	ids, _ := value.([]int)
+	return ids
+}
+
+func markPoolAccountTried(c *gin.Context, accountID int) {
+	if c == nil || accountID <= 0 {
+		return
+	}
+	ids := poolAccountTriedIDs(c)
+	if slices.Contains(ids, accountID) {
+		return
+	}
+	c.Set(ginKeyPoolAccountTried, append(ids, accountID))
 }
 
 func poolModelMatches(pattern, name string) bool {

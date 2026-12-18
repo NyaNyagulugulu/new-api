@@ -674,7 +674,7 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 		}
 	}
 	if channel.Type == constant.ChannelTypeAccountPool {
-		account, setting, err := service.SelectPoolAccount(channel, modelName)
+		account, setting, err := service.SelectPoolAccountForRequest(c, channel, modelName)
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 		}
@@ -686,6 +686,8 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 		channel = &selected
 		c.Set("pool_account_id", account.Id)
 		common.SetContextKey(c, constant.ContextKeyChannelName, channel.Name+" / "+account.Name)
+	} else {
+		c.Set("pool_account_id", 0)
 	}
 	common.SetContextKey(c, constant.ContextKeyChannelId, channel.Id)
 	common.SetContextKey(c, constant.ContextKeyChannelName, channel.Name)

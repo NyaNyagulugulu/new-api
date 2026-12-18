@@ -22,11 +22,11 @@ func TestSelectPoolAccount(t *testing.T) {
 	require.NoError(t, db.Create(&model.CodexAccount{Name: "account", Key: "secret", Models: "gpt-5*", Status: 1, Priority: priority, PoolGroup: "default"}).Error)
 	setting := "{\"pool_group\":\"default\"}"
 	pool := &model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}
-	account, selectedSetting, err := SelectPoolAccount(pool, "gpt-5.4")
+	account, selectedSetting, err := SelectPoolAccount(pool, "gpt-5.4", nil)
 	require.NoError(t, err)
 	require.Equal(t, "secret", account.Key)
 	require.Equal(t, dto.ChannelSettings{PoolGroup: "default", HTTPProtocol: dto.HTTPProtocolHTTP1, HTTP2ConnectionShards: 1}, selectedSetting)
-	_, _, err = SelectPoolAccount(pool, "claude")
+	_, _, err = SelectPoolAccount(pool, "claude", nil)
 	require.Error(t, err)
 }
 
@@ -41,10 +41,10 @@ func TestSelectPoolAccountUsesChannelMapping(t *testing.T) {
 	require.NoError(t, db.Create(&model.CodexAccount{Name: "account", Key: "secret", Models: "gpt-5*", Status: 1, Priority: priority, PoolGroup: "default"}).Error)
 	setting := `{"pool_group":"default"}`
 	mapping := `{"client-model":"gpt-5.4"}`
-	account, _, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting, ModelMapping: &mapping}, "client-model")
+	account, _, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting, ModelMapping: &mapping}, "client-model", nil)
 	require.NoError(t, err)
 	require.Equal(t, "secret", account.Key)
-	_, _, err = SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "unknown")
+	_, _, err = SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "unknown", nil)
 	require.ErrorContains(t, err, "enable a matching account")
 }
 
@@ -58,7 +58,7 @@ func TestSelectPoolAccountUsesCodexDefaultBaseURL(t *testing.T) {
 	priority := int64(1)
 	require.NoError(t, db.Create(&model.CodexAccount{Name: "account", Key: "secret", Models: "gpt-5*", Status: 1, Priority: priority, PoolGroup: "default"}).Error)
 	setting := `{}`
-	account, _, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "gpt-5.4")
+	account, _, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "gpt-5.4", nil)
 	require.NoError(t, err)
 	require.Equal(t, "https://chatgpt.com", account.GetBaseURL())
 }
@@ -74,9 +74,38 @@ func TestSelectPoolAccountUsesGlobalProxy(t *testing.T) {
 	require.NoError(t, db.Create(&model.CodexAccount{Name: "account", Key: "secret", Models: "gpt-5*", Status: 1, Priority: priority, Proxy: "http://account.invalid:7890"}).Error)
 	require.NoError(t, db.Create(&model.Option{Key: CodexPoolProxyOption, Value: "http://global.invalid:7890"}).Error)
 	setting := `{"proxy":"http://pool.invalid:7890"}`
-	_, selectedSetting, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "gpt-5.4")
+	_, selectedSetting, err := SelectPoolAccount(&model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}, "gpt-5.4", nil)
 	require.NoError(t, err)
 	require.Equal(t, "http://global.invalid:7890", selectedSetting.Proxy)
+}
+
+func TestSelectPoolAccountSkipsTriedAccounts(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.CodexAccount{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+
+	accounts := []model.CodexAccount{
+		{Name: "first", Key: "secret-1", Models: "gpt-5*", Status: 1, Priority: 10},
+		{Name: "second", Key: "secret-2", Models: "gpt-5*", Status: 1, Priority: 10},
+		{Name: "fallback", Key: "secret-3", Models: "gpt-5*", Status: 1, Priority: 5},
+	}
+	require.NoError(t, db.Create(&accounts).Error)
+	setting := `{"pool_group":"default"}`
+	pool := &model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}
+
+	account, _, err := SelectPoolAccount(pool, "gpt-5.4", []int{accounts[0].Id})
+	require.NoError(t, err)
+	require.Equal(t, accounts[1].Id, account.Id)
+
+	account, _, err = SelectPoolAccount(pool, "gpt-5.4", []int{accounts[0].Id, accounts[1].Id})
+	require.NoError(t, err)
+	require.Equal(t, accounts[2].Id, account.Id)
+
+	_, _, err = SelectPoolAccount(pool, "gpt-5.4", []int{accounts[0].Id, accounts[1].Id, accounts[2].Id})
+	require.ErrorContains(t, err, "have been tried")
 }
 
 func TestCodexProxyForChannelFallsBackToPoolProxy(t *testing.T) {

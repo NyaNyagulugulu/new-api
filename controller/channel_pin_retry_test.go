@@ -237,6 +237,98 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 	}
 }
 
+func TestAccountPoolRetryUsesAnotherAccountBeforeSwitchingChannel(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.CodexAccount{}))
+
+	previousMemoryCache := common.MemoryCacheEnabled
+	previousRetryTimes := common.RetryTimes
+	common.MemoryCacheEnabled = true
+	common.RetryTimes = 3
+	t.Cleanup(func() {
+		common.MemoryCacheEnabled = previousMemoryCache
+		common.RetryTimes = previousRetryTimes
+	})
+
+	const modelName = "account-pool-retry-test"
+	poolPriority := int64(4)
+	fallbackPriority := int64(1)
+	poolSetting := `{"pool_group":"default"}`
+	pool := &model.Channel{
+		Id: 41, Name: "codex-pool", Type: constant.ChannelTypeAccountPool,
+		Status: common.ChannelStatusEnabled, Models: modelName, Group: "default",
+		Priority: &poolPriority, Setting: &poolSetting,
+	}
+	fallback := &model.Channel{
+		Id: 34, Name: "fallback", Type: constant.ChannelTypeSub2API, Key: "fallback-key",
+		Status: common.ChannelStatusEnabled, Models: modelName, Group: "default",
+		Priority: &fallbackPriority,
+	}
+	require.NoError(t, db.Create(pool).Error)
+	require.NoError(t, db.Create(fallback).Error)
+	for _, channel := range []*model.Channel{pool, fallback} {
+		require.NoError(t, db.Create(&model.Ability{
+			Group: "default", Model: modelName, ChannelId: channel.Id,
+			Enabled: true, Priority: channel.Priority,
+		}).Error)
+	}
+	accounts := []model.CodexAccount{
+		{Name: "first", Key: "secret-1", Models: modelName, Status: common.ChannelStatusEnabled, Priority: 10},
+		{Name: "second", Key: "secret-2", Models: modelName, Status: common.ChannelStatusEnabled, Priority: 10},
+		{Name: "third", Key: "secret-3", Models: modelName, Status: common.ChannelStatusEnabled, Priority: 10},
+	}
+	require.NoError(t, db.Create(&accounts).Error)
+	model.InitChannelCache()
+
+	affinity := operation_setting.GetChannelAffinitySetting()
+	previousAffinity := *affinity
+	*affinity = operation_setting.ChannelAffinitySetting{
+		Enabled: true, DefaultTTLSeconds: 60, MaxEntries: 100,
+		Rules: []operation_setting.ChannelAffinityRule{{
+			Name: t.Name(), ModelRegex: []string{"^" + modelName + "$"}, SessionMode: "prefer",
+			KeySources: []operation_setting.ChannelAffinityKeySource{{Type: "request_header", Key: "X-Session"}},
+		}},
+	}
+	t.Cleanup(func() { *affinity = previousAffinity })
+
+	seed := newPinRetryContext()
+	seed.Request.Header.Set("X-Session", t.Name())
+	_, found := service.GetPreferredChannelByAffinity(seed, modelName, "default")
+	require.False(t, found)
+	service.RecordChannelAffinity(seed, pool.Id)
+	t.Cleanup(func() { service.ClearCurrentChannelAffinityCache(seed) })
+
+	ctx := newPinRetryContext()
+	ctx.Request.Header.Set("X-Session", t.Name())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	channel, _, selectErr := service.SelectChannelForRequest(ctx, modelName, &service.RetryParam{
+		Ctx: ctx, TokenGroup: "default", ModelName: modelName, Retry: common.GetPointer(0),
+	})
+	require.Nil(t, selectErr)
+	require.NotNil(t, channel)
+	require.Equal(t, pool.Id, channel.Id)
+	require.Nil(t, middleware.SetupContextForSelectedChannel(ctx, channel, modelName))
+
+	channelIDs := []int{channel.Id}
+	accountIDs := []int{ctx.GetInt("pool_account_id")}
+	require.NotZero(t, accountIDs[0])
+	retry := &service.RetryParam{
+		Ctx: ctx, TokenGroup: "default", ModelName: modelName, Retry: common.GetPointer(1),
+	}
+	for ; retry.GetRetry() <= common.RetryTimes; retry.IncreaseRetry() {
+		next, _, err := service.CacheGetRandomSatisfiedChannel(retry)
+		require.NoError(t, err)
+		require.NotNil(t, next)
+		require.Nil(t, middleware.SetupContextForSelectedChannel(ctx, next, modelName))
+		channelIDs = append(channelIDs, next.Id)
+		accountIDs = append(accountIDs, ctx.GetInt("pool_account_id"))
+	}
+
+	assert.Equal(t, []int{pool.Id, pool.Id, pool.Id, fallback.Id}, channelIDs)
+	assert.ElementsMatch(t, []int{accounts[0].Id, accounts[1].Id, accounts[2].Id}, accountIDs[:3])
+	assert.Zero(t, accountIDs[3], "a non-pool channel must not keep the previous pool account ID")
+}
+
 func TestRequestPolicyRoutingDatabaseMatrix(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {

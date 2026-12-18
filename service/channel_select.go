@@ -55,6 +55,8 @@ type RetryParam struct {
 	resetNextTry bool
 }
 
+const ginKeyChannelRetryIndex = "channel_retry_index"
+
 type internalSearchChannel struct {
 	channel *model.Channel
 	group   string
@@ -171,6 +173,23 @@ func (p *RetryParam) ResetRetryNextTry() {
 	p.resetNextTry = true
 }
 
+func channelRetryIndex(c *gin.Context, fallback int) int {
+	if c != nil {
+		if value, ok := c.Get(ginKeyChannelRetryIndex); ok {
+			if index, ok := value.(int); ok && index >= 0 {
+				return index
+			}
+		}
+	}
+	return max(fallback, 0)
+}
+
+func setChannelRetryIndex(c *gin.Context, index int) {
+	if c != nil {
+		c.Set(ginKeyChannelRetryIndex, max(index, 0))
+	}
+}
+
 // CacheGetRandomSatisfiedChannel tries to get a random channel that satisfies the requirements.
 // 尝试获取一个满足要求的随机渠道。
 //
@@ -209,6 +228,36 @@ func (p *RetryParam) ResetRetryNextTry() {
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
 	filters := GetChannelConstraints(param.Ctx).Filters
 	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
+
+	// An account pool is one channel with several credentials. Retry another
+	// credential on the same channel before moving to another channel.
+	if param.GetRetry() > 0 &&
+		common.GetContextKeyInt(param.Ctx, constant.ContextKeyChannelType) == constant.ChannelTypeAccountPool {
+		currentID := common.GetContextKeyInt(param.Ctx, constant.ContextKeyChannelId)
+		if currentID > 0 {
+			current, err := model.CacheGetChannel(currentID)
+			if err == nil && current != nil &&
+				current.Type == constant.ChannelTypeAccountPool &&
+				current.Status == common.ChannelStatusEnabled {
+				if _, _, err := SelectPoolAccount(current, param.ModelName, poolAccountTriedIDs(param.Ctx)); err == nil {
+					selectGroup := param.TokenGroup
+					if selectGroup == "auto" {
+						if autoGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyAutoGroup); autoGroup != "" {
+							selectGroup = autoGroup
+						}
+					}
+					if selectGroup != "auto" {
+						retryIndex := channelRetryIndex(param.Ctx, max(param.GetRetry()-affinityRetryOffset, 0))
+						if candidate, candidateErr := model.GetRandomSatisfiedChannel(selectGroup, param.ModelName, retryIndex, filters); candidateErr == nil &&
+							candidate != nil && candidate.GetPriority() == current.GetPriority() {
+							setChannelRetryIndex(param.Ctx, retryIndex+1)
+						}
+					}
+					return current, selectGroup, nil
+				}
+			}
+		}
+	}
 
 	if param.TokenGroup == "auto" {
 		userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
@@ -263,6 +312,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 				param.SetRetry(0)
 				affinityRetryOffset = 0
 				param.Ctx.Set(ginKeyChannelAffinityRetryOffset, 0)
+				setChannelRetryIndex(param.Ctx, 0)
 				continue
 			}
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, autoGroup)
@@ -282,24 +332,30 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 				param.SetRetry(0)
 				param.ResetRetryNextTry()
 				param.Ctx.Set(ginKeyChannelAffinityRetryOffset, 0)
+				setChannelRetryIndex(param.Ctx, 0)
 			} else {
 				// Stay in current group, save current state
 				// 保持在当前分组，保存当前状态
 				common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i)
+				setChannelRetryIndex(param.Ctx, priorityRetry+1)
 			}
 			return candidate, autoGroup, nil
 		}
 		return nil, param.TokenGroup, lookupErr
 	}
 
+	retryIndex := channelRetryIndex(param.Ctx, max(param.GetRetry()-affinityRetryOffset, 0))
 	channel, err := model.GetRandomSatisfiedChannel(
 		param.TokenGroup,
 		param.ModelName,
-		max(param.GetRetry()-affinityRetryOffset, 0),
+		retryIndex,
 		filters,
 	)
 	if err != nil {
 		return nil, param.TokenGroup, err
+	}
+	if channel != nil {
+		setChannelRetryIndex(param.Ctx, retryIndex+1)
 	}
 	return channel, param.TokenGroup, nil
 }
@@ -452,6 +508,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 								channel = preferred
 								affinityUsable = true
 								MarkChannelAffinityUsed(c, g, preferred.Id)
+								setChannelRetryIndex(c, 0)
 								break
 							}
 						}
@@ -460,6 +517,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 						selectGroup = usingGroup
 						affinityUsable = true
 						MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
+						setChannelRetryIndex(c, 0)
 					}
 				}
 				if !affinityUsable && !ShouldKeepChannelAffinityOnChannelDisabled() {
