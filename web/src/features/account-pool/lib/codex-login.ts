@@ -19,6 +19,34 @@ For commercial licensing, please contact support@quantumnous.com
 import { z } from 'zod'
 
 const TOTP_ALPHABET = /^[A-Z2-7]+$/
+const TOTP_CODE = /^\d{6}$/
+
+export type ParsedCodexTOTPInput =
+  | { kind: 'empty' }
+  | { kind: 'code'; value: string }
+  | { kind: 'secret'; value: string }
+  | { kind: 'invalid' }
+
+export function parseCodexTOTPInput(
+  value: string | undefined
+): ParsedCodexTOTPInput {
+  const raw = (value ?? '').trim()
+  if (raw === '') return { kind: 'empty' }
+
+  const code = raw.replaceAll(/\s+/g, '')
+  if (TOTP_CODE.test(code)) return { kind: 'code', value: code }
+
+  const secret = normalizeCodexTOTPSecret(raw)
+  if (
+    secret.length >= 16 &&
+    secret.length <= 256 &&
+    secret.length % 2 === 0 &&
+    TOTP_ALPHABET.test(secret)
+  ) {
+    return { kind: 'secret', value: secret }
+  }
+  return { kind: 'invalid' }
+}
 
 export const codexLoginFormSchema = z
   .object({
@@ -28,21 +56,14 @@ export const codexLoginFormSchema = z
       .min(1, 'Enter an email address')
       .email('Enter a valid email address'),
     password: z.string().min(1, 'Enter a password').max(1024),
-    totp_secret: z.string().optional(),
+    totp: z.string().optional(),
   })
   .superRefine((values, ctx) => {
-    const secret = normalizeCodexTOTPSecret(values.totp_secret)
-    if (secret === '') return
-    if (
-      secret.length < 16 ||
-      secret.length > 256 ||
-      secret.length % 2 !== 0 ||
-      !TOTP_ALPHABET.test(secret)
-    ) {
+    if (parseCodexTOTPInput(values.totp).kind === 'invalid') {
       ctx.addIssue({
         code: 'custom',
-        path: ['totp_secret'],
-        message: 'Enter a valid Base32 TOTP secret',
+        path: ['totp'],
+        message: 'Enter a valid Base32 TOTP secret or 6-digit code',
       })
     }
   })

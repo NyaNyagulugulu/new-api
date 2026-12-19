@@ -3146,7 +3146,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For a stronger password": "より強いパスワードにするには",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
@@ -8284,6 +8284,19 @@
     "Enter an email address": "メールアドレスを入力してください",
     "Enter a valid email address": "有効なメールアドレスを入力してください",
     "Enter a password": "パスワードを入力してください",
-    "Global settings": "グローバル設定"
+    "Global settings": "グローバル設定",
+    "Account banned": "アカウントは禁止されています",
+    "Email verification required": "メール認証が必要です",
+    "Automatic re-login failed": "自動再ログインに失敗しました",
+    "Re-login required": "再ログインが必要です",
+    "Re-login in progress": "再ログイン中",
+    "This account has been banned or deactivated.": "このアカウントは禁止または無効化されています。",
+    "TOTP secret or code": "TOTP シークレットまたはコード",
+    "TOTP required": "TOTP が必要です",
+    "Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.": "任意。認証アプリのシークレットを入力すると自動再ログインを有効にできます。現在の 6 桁コードは今回のログインにのみ使用されます。",
+    "This account requires a TOTP secret or verification code to sign in.": "このアカウントには TOTP シークレットまたは確認コードが必要です。",
+    "Enter a valid Base32 TOTP secret or 6-digit code": "有効な Base32 TOTP シークレットまたは 6 桁のコードを入力してください",
+    "Enter a 6-digit TOTP verification code": "6 桁の TOTP 確認コードを入力してください",
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "TOTP 確認コードが拒否されました。シークレットまたはコードを確認して再試行してください。"
   }
 }

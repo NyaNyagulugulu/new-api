@@ -3146,7 +3146,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相關項目",
     "footer.defaultCopyright": "版權所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
+    "footer.newapi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
     "For a stronger password": "讓密碼更強",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "進階自訂渠道僅對 /v1/responses 且不做協定轉換的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "對於 2025 年 5 月 10 日之後新增的渠道，在部署時無需從模型名稱中移除 \".\"",
@@ -8284,6 +8284,19 @@
     "Enter an email address": "請輸入電子郵件地址",
     "Enter a valid email address": "請輸入有效的電子郵件地址",
     "Enter a password": "請輸入密碼",
-    "Global settings": "全域設定"
+    "Global settings": "全域設定",
+    "Account banned": "帳號已封禁",
+    "Email verification required": "需要信箱驗證",
+    "Automatic re-login failed": "自動重新登入失敗",
+    "Re-login required": "需要重新登入",
+    "Re-login in progress": "正在重新登入",
+    "This account has been banned or deactivated.": "此帳號已被封禁或停用。",
+    "TOTP secret or code": "TOTP 密鑰或驗證碼",
+    "TOTP required": "需要 TOTP",
+    "Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.": "選填。填入驗證器密鑰可啟用自動重新登入；填入目前 6 位驗證碼僅用於本次登入。",
+    "This account requires a TOTP secret or verification code to sign in.": "此帳號需要 TOTP 密鑰或驗證碼才能登入。",
+    "Enter a valid Base32 TOTP secret or 6-digit code": "請輸入有效的 Base32 TOTP 密鑰或 6 位驗證碼",
+    "Enter a 6-digit TOTP verification code": "請輸入 6 位 TOTP 驗證碼",
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "TOTP 驗證碼遭拒絕，請檢查密鑰或驗證碼後重試。"
   }
 }

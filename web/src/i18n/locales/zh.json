@@ -3146,7 +3146,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For a stronger password": "让密码更强",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
@@ -8284,6 +8284,19 @@
     "Enter an email address": "请输入邮箱地址",
     "Enter a valid email address": "请输入有效的邮箱地址",
     "Enter a password": "请输入密码",
-    "Global settings": "全局设置"
+    "Global settings": "全局设置",
+    "Account banned": "账号已封禁",
+    "Email verification required": "需要邮箱验证",
+    "Automatic re-login failed": "自动重新登录失败",
+    "Re-login required": "需要重新登录",
+    "Re-login in progress": "正在重新登录",
+    "This account has been banned or deactivated.": "该账号已被封禁或停用。",
+    "TOTP secret or code": "TOTP 密钥或验证码",
+    "TOTP required": "需要 TOTP",
+    "Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.": "可选。填写验证器密钥可启用自动重新登录；填写当前 6 位验证码仅用于本次登录。",
+    "This account requires a TOTP secret or verification code to sign in.": "该账号需要 TOTP 密钥或验证码才能登录。",
+    "Enter a valid Base32 TOTP secret or 6-digit code": "请输入有效的 Base32 TOTP 密钥或 6 位验证码",
+    "Enter a 6-digit TOTP verification code": "请输入 6 位 TOTP 验证码",
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "TOTP 验证码被拒绝，请检查密钥或验证码后重试。"
   }
 }

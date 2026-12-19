@@ -3146,7 +3146,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For a stronger password": "Pour un mot de passe plus robuste",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Pour les canaux personnalisés avancés, ceci ne s’applique qu’aux routes /v1/responses sans conversion de protocole.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
@@ -8284,6 +8284,19 @@
     "Enter an email address": "Saisissez une adresse e-mail",
     "Enter a valid email address": "Saisissez une adresse e-mail valide",
     "Enter a password": "Saisissez un mot de passe",
-    "Global settings": "Paramètres globaux"
+    "Global settings": "Paramètres globaux",
+    "Account banned": "Compte banni",
+    "Email verification required": "Vérification par e-mail requise",
+    "Automatic re-login failed": "Échec de la reconnexion automatique",
+    "Re-login required": "Reconnexion requise",
+    "Re-login in progress": "Reconnexion en cours",
+    "This account has been banned or deactivated.": "Ce compte a été banni ou désactivé.",
+    "TOTP secret or code": "Secret ou code TOTP",
+    "TOTP required": "TOTP requis",
+    "Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.": "Facultatif. Saisissez un secret d'authentification pour activer la reconnexion automatique ou un code à 6 chiffres pour une connexion unique.",
+    "This account requires a TOTP secret or verification code to sign in.": "Ce compte nécessite un secret TOTP ou un code de vérification pour se connecter.",
+    "Enter a valid Base32 TOTP secret or 6-digit code": "Saisissez un secret TOTP Base32 valide ou un code à 6 chiffres",
+    "Enter a 6-digit TOTP verification code": "Saisissez un code de vérification TOTP à 6 chiffres",
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "Le code de vérification TOTP a été refusé. Vérifiez le secret ou le code et réessayez."
   }
 }

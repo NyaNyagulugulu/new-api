@@ -104,6 +104,9 @@ func RefreshCodexAccountCredential(ctx context.Context, accountID int) (*CodexOA
 
 	res, err := RefreshCodexOAuthTokenWithProxy(refreshCtx, oauthKey.RefreshToken, CodexProxyForAccount(account))
 	if err != nil {
+		if errors.Is(err, ErrCodexOAuthRefreshInvalidated) {
+			handleCodexAccountUnauthorized(account.Id)
+		}
 		return nil, nil, err
 	}
 
@@ -113,10 +116,17 @@ func RefreshCodexAccountCredential(ctx context.Context, accountID int) (*CodexOA
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := model.UpdateCodexAccountKey(account.Id, string(encoded)); err != nil {
+	now := time.Now().Unix()
+	if err := model.UpdateCodexAccount(account.Id, map[string]any{
+		"key":               string(encoded),
+		"auth_status":       model.CodexAuthStatusActive,
+		"auth_updated_time": now,
+	}); err != nil {
 		return nil, nil, err
 	}
 	account.Key = string(encoded)
+	account.AuthStatus = model.CodexAuthStatusActive
+	account.AuthUpdatedTime = now
 	return oauthKey, account, nil
 }
 

@@ -318,21 +318,23 @@ func ListCodexAccounts(c *gin.Context) {
 			}
 		}
 		items = append(items, gin.H{
-			"id":              row.Id,
-			"name":            row.Name,
-			"test_model":      row.TestModel,
-			"status":          row.Status,
-			"priority":        row.GetPriority(),
-			"weight":          row.GetWeight(),
-			"base_url":        row.GetBaseURL(),
-			"proxy":           row.Proxy,
-			"pool_group":      row.PoolGroup,
-			"group":           row.Group,
-			"models":          row.Models,
-			"email":           email,
-			"expired":         expired,
-			"valid":           valid,
-			"disabled_reason": row.DisabledReason,
+			"id":                row.Id,
+			"name":              row.Name,
+			"test_model":        row.TestModel,
+			"status":            row.Status,
+			"priority":          row.GetPriority(),
+			"weight":            row.GetWeight(),
+			"base_url":          row.GetBaseURL(),
+			"proxy":             row.Proxy,
+			"pool_group":        row.PoolGroup,
+			"group":             row.Group,
+			"models":            row.Models,
+			"email":             email,
+			"expired":           expired,
+			"valid":             valid,
+			"auth_status":       row.AuthStatus,
+			"auth_updated_time": row.AuthUpdatedTime,
+			"disabled_reason":   row.DisabledReason,
 		})
 	}
 	common.ApiSuccess(c, gin.H{"items": items, "total": total})
@@ -403,16 +405,39 @@ func insertCodexPoolAccount(key *codex.OAuthKey, name string) (*model.CodexAccou
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now().Unix()
+	existing, err := model.GetCodexAccountByEmail(key.Email)
+	if err == nil {
+		updates := map[string]any{
+			"email":             strings.TrimSpace(key.Email),
+			"key":               string(encoded),
+			"auth_status":       model.CodexAuthStatusActive,
+			"auth_updated_time": now,
+		}
+		if strings.TrimSpace(existing.Name) == "" && strings.TrimSpace(name) != "" {
+			updates["name"] = strings.TrimSpace(name)
+		}
+		if err := model.UpdateCodexAccount(existing.Id, updates); err != nil {
+			return nil, err
+		}
+		service.ClearPoolAccountCooldown(existing.Id)
+		return model.GetCodexAccountById(existing.Id)
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
 	// Models are discovered from the upstream account instead of being fixed
 	// at creation time, so new Codex releases are routable immediately.
 	account := model.CodexAccount{
-		Name:      codexPoolAccountName(key, name),
-		Email:     strings.TrimSpace(key.Email),
-		Key:       string(encoded),
-		BaseURL:   constant.GetChannelBaseURL(constant.ChannelTypeCodex),
-		Group:     "default",
-		PoolGroup: "default",
-		Status:    common.ChannelStatusEnabled,
+		Name:            codexPoolAccountName(key, name),
+		Email:           strings.TrimSpace(key.Email),
+		Key:             string(encoded),
+		AuthStatus:      model.CodexAuthStatusActive,
+		AuthUpdatedTime: now,
+		BaseURL:         constant.GetChannelBaseURL(constant.ChannelTypeCodex),
+		Group:           "default",
+		PoolGroup:       "default",
+		Status:          common.ChannelStatusEnabled,
 	}
 	if err := account.Insert(); err != nil {
 		return nil, err
@@ -462,6 +487,7 @@ func LoginCodexAccount(c *gin.Context) {
 		Email      string `json:"email"`
 		Password   string `json:"password"`
 		TOTPSecret string `json:"totp_secret"`
+		TOTPCode   string `json:"totp_code"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.ApiError(c, err)
@@ -482,22 +508,17 @@ func LoginCodexAccount(c *gin.Context) {
 		Email:      req.Email,
 		Password:   req.Password,
 		TOTPSecret: req.TOTPSecret,
+		TOTPCode:   req.TOTPCode,
 	}, proxy)
 	if err != nil {
 		writeCodexLoginError(c, err)
 		return
 	}
-	oauthKey := &codex.OAuthKey{
-		IDToken:      key.IDToken,
-		AccessToken:  key.AccessToken,
-		RefreshToken: key.RefreshToken,
-		AccountID:    key.AccountID,
-		LastRefresh:  key.LastRefresh,
-		Email:        key.Email,
-		Type:         key.Type,
-		Expired:      key.Expired,
-	}
-	account, err := insertCodexPoolAccount(oauthKey, "")
+	account, err := service.SaveCodexAccountLogin(service.CodexLoginInput{
+		Email:      req.Email,
+		Password:   req.Password,
+		TOTPSecret: req.TOTPSecret,
+	}, key, "")
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -505,21 +526,25 @@ func LoginCodexAccount(c *gin.Context) {
 	if err := syncCodexPoolAccountModels(account); err != nil {
 		common.SysError(common.LogText("failed to fetch models for Codex account #%d: %v", account.Id, err))
 	}
-	common.ApiSuccess(c, gin.H{"id": account.Id, "email": oauthKey.Email, "name": account.Name, "models": account.Models})
+	common.ApiSuccess(c, gin.H{"id": account.Id, "email": account.Email, "name": account.Name, "models": account.Models})
 }
 
 func writeCodexLoginError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrCodexLoginTOTPRequired):
-		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("This account requires a TOTP secret to sign in."), gin.H{"code": "codex_totp_required"})
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("This account requires a TOTP secret or verification code to sign in."), gin.H{"code": "codex_totp_required"})
 	case errors.Is(err, service.ErrCodexLoginInvalidCredentials):
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Invalid email or password"), gin.H{"code": "codex_invalid_credentials"})
 	case errors.Is(err, service.ErrCodexLoginInvalidTOTPSecret):
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Enter a valid Base32 TOTP secret"), gin.H{"code": "codex_invalid_totp_secret"})
+	case errors.Is(err, service.ErrCodexLoginInvalidTOTPCode):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Enter a 6-digit TOTP verification code"), gin.H{"code": "codex_invalid_totp_code"})
 	case errors.Is(err, service.ErrCodexLoginTOTPRejected):
-		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("The TOTP code was rejected. Check the TOTP secret and try again."), gin.H{"code": "codex_totp_rejected"})
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("The TOTP verification code was rejected. Check the secret or code and try again."), gin.H{"code": "codex_totp_rejected"})
 	case errors.Is(err, service.ErrCodexLoginVerificationRequired):
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("This account requires additional verification that cannot be completed automatically."), gin.H{"code": "codex_verification_required"})
+	case errors.Is(err, service.ErrCodexLoginAccountBanned):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("This account has been banned or deactivated."), gin.H{"code": "codex_account_banned"})
 	case errors.Is(err, service.ErrCodexLoginBusy):
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Another Codex login is already in progress. Try again in a moment."), gin.H{"code": "codex_login_busy"})
 	case errors.Is(err, service.ErrCodexLoginUnavailable):

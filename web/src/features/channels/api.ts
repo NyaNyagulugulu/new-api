@@ -1001,6 +1001,8 @@ export type CodexPoolAccount = {
   email: string
   expired: string
   valid: boolean
+  auth_status?: string
+  auth_updated_time?: number
   disabled_reason?: string
   weight?: number
   base_url?: string
@@ -1033,6 +1035,7 @@ export type CodexPoolLoginInput = {
   email: string
   password: string
   totp_secret?: string
+  totp_code?: string
 }
 export type CodexPoolLoginResponse = {
   success: boolean

@@ -255,8 +255,8 @@ func TestCodexAccountPool(t *testing.T) {
 			channels := []model.Channel{{Name: "regular", Type: 1, Key: "private", Status: 2}}
 			require.NoError(t, db.Create(&channels).Error)
 			accounts := []model.CodexAccount{
-				{Name: "account", Email: "a@example.com", Key: `{"account_id":"acct","access_token":"secret","refresh_token":"private","id_token":"x.eyJlbWFpbCI6ImFAZXhhbXBsZS5jb20ifQ.x"}`, Models: "gpt-5*", Status: common.ChannelStatusEnabled},
-				{Name: "bad", Email: "bad@example.com", Key: "broken", Models: "gpt-5*", Status: common.ChannelStatusEnabled},
+				{Name: "account", Email: "a@example.com", Key: `{"account_id":"acct","access_token":"secret","refresh_token":"private","id_token":"x.eyJlbWFpbCI6ImFAZXhhbXBsZS5jb20ifQ.x"}`, PasswordCiphertext: "encrypted-password-marker", TOTPSecretCiphertext: "encrypted-totp-marker", AuthStatus: model.CodexAuthStatusActive, Models: "gpt-5*", Status: common.ChannelStatusEnabled},
+				{Name: "bad", Email: "bad@example.com", Key: "broken", AuthStatus: model.CodexAuthStatusEmailVerificationNeeded, Models: "gpt-5*", Status: common.ChannelStatusEnabled},
 			}
 			require.NoError(t, db.Create(&accounts).Error)
 			for _, tc := range []struct {
@@ -274,7 +274,15 @@ func TestCodexAccountPool(t *testing.T) {
 				assert.NotContains(t, body, "secret")
 				assert.NotContains(t, body, "private")
 				assert.NotContains(t, body, "id_token")
+				assert.NotContains(t, body, "encrypted-password-marker")
+				assert.NotContains(t, body, "encrypted-totp-marker")
 			}
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+			ListCodexAccounts(c)
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Contains(t, w.Body.String(), `"auth_status":"email_verification_required"`)
 			count, err := model.DeleteDisabledChannel()
 			require.NoError(t, err)
 			assert.EqualValues(t, 1, count)

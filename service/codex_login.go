@@ -39,8 +39,10 @@ var (
 	ErrCodexLoginTOTPRequired         = errors.New("TOTP secret is required for this account")
 	ErrCodexLoginInvalidCredentials   = errors.New("invalid email or password")
 	ErrCodexLoginInvalidTOTPSecret    = errors.New("invalid TOTP secret")
+	ErrCodexLoginInvalidTOTPCode      = errors.New("invalid TOTP verification code")
 	ErrCodexLoginTOTPRejected         = errors.New("TOTP code was rejected")
 	ErrCodexLoginVerificationRequired = errors.New("additional verification is required")
+	ErrCodexLoginAccountBanned        = errors.New("Codex account is banned or deactivated")
 	ErrCodexLoginUnavailable          = errors.New("Codex login browser is unavailable")
 	ErrCodexLoginFailed               = errors.New("Codex login failed")
 
@@ -51,6 +53,7 @@ type CodexLoginInput struct {
 	Email      string
 	Password   string
 	TOTPSecret string
+	TOTPCode   string
 }
 
 type codexLoginCallback struct {
@@ -279,6 +282,42 @@ func codexLoginErrorFromPage(alerts string, text string, mfaSubmitted bool) erro
 	if strings.Contains(combined, "too many attempts") || strings.Contains(combined, "temporarily locked") || strings.Contains(combined, "try again later") {
 		return fmt.Errorf("%w: rate limited", ErrCodexLoginFailed)
 	}
+	for _, phrase := range []string{
+		"account has been banned",
+		"account has been deactivated",
+		"account has been suspended",
+		"account has been disabled",
+		"account has been permanently closed",
+		"account has been terminated",
+		"account was deactivated",
+		"account was suspended",
+		"account was disabled",
+		"account was banned",
+		"your account is banned",
+		"your account is deactivated",
+		"your account is suspended",
+		"your account is disabled",
+		"account is banned",
+		"account is deactivated",
+		"account is suspended",
+		"account is disabled",
+		"account is terminated",
+		"permanently banned",
+		"permanently suspended",
+		"permanently deactivated",
+		"access to your account has been restricted",
+		"account access has been restricted",
+		"账户已被封禁",
+		"账号已被封禁",
+		"账户已被停用",
+		"账号已被停用",
+		"账户已被禁用",
+		"账号已被禁用",
+	} {
+		if strings.Contains(combined, phrase) {
+			return ErrCodexLoginAccountBanned
+		}
+	}
 	if mfaSubmitted && (strings.Contains(alerts, "incorrect") || strings.Contains(alerts, "invalid") || strings.Contains(alerts, "expired") ||
 		strings.Contains(text, "incorrect code") || strings.Contains(text, "invalid code") || strings.Contains(text, "code you entered is incorrect") || strings.Contains(text, "code has expired")) {
 		return ErrCodexLoginTOTPRejected
@@ -413,6 +452,10 @@ func extractCodexJWTExpiry(token string) (time.Time, bool) {
 }
 
 func LoginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL string) (*CodexOAuthKey, error) {
+	return loginCodexAccount(ctx, input, proxyURL, false)
+}
+
+func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL string, waitForSlot bool) (*CodexOAuthKey, error) {
 	email := strings.TrimSpace(input.Email)
 	password := input.Password
 	if email == "" || len(email) > 254 || strings.ContainsAny(email, "\r\n") || !strings.Contains(email, "@") || password == "" || len(password) > 1024 {
@@ -426,13 +469,34 @@ func LoginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 		}
 		totpKey = key
 	}
+	providedTOTPCode := strings.TrimSpace(input.TOTPCode)
+	if providedTOTPCode != "" {
+		if len(providedTOTPCode) != 6 {
+			return nil, ErrCodexLoginInvalidTOTPCode
+		}
+		for _, digit := range providedTOTPCode {
+			if digit < '0' || digit > '9' {
+				return nil, ErrCodexLoginInvalidTOTPCode
+			}
+		}
+	}
 	proxy := strings.TrimSpace(proxyURL)
 	if proxy != "" {
 		if _, err := NormalizeProxyURL(proxy); err != nil {
 			return nil, fmt.Errorf("%w: invalid proxy", ErrCodexLoginFailed)
 		}
 	}
-	if !codexLoginMu.TryLock() {
+	if waitForSlot {
+		for !codexLoginMu.TryLock() {
+			timer := time.NewTimer(250 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, ctx.Err())
+			case <-timer.C:
+			}
+		}
+	} else if !codexLoginMu.TryLock() {
 		return nil, ErrCodexLoginBusy
 	}
 	defer codexLoginMu.Unlock()
@@ -584,20 +648,23 @@ func LoginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 		}
 
 		if snapshot.HasCode || strings.Contains(snapshot.URL, "/mfa-challenge") {
-			if len(totpKey) == 0 {
+			if len(totpKey) == 0 && providedTOTPCode == "" {
 				return nil, ErrCodexLoginTOTPRequired
 			}
 			if !mfaSubmitted {
-				if wait := codexTOTPBoundaryWait(time.Now()); wait > 0 {
-					timer := time.NewTimer(wait)
-					select {
-					case <-timer.C:
-					case <-loginCtx.Done():
-						timer.Stop()
-						return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
+				code := providedTOTPCode
+				if code == "" {
+					if wait := codexTOTPBoundaryWait(time.Now()); wait > 0 {
+						timer := time.NewTimer(wait)
+						select {
+						case <-timer.C:
+						case <-loginCtx.Done():
+							timer.Stop()
+							return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
+						}
 					}
+					code = generateCodexTOTP(totpKey, time.Now())
 				}
-				code := generateCodexTOTP(totpKey, time.Now())
 				stepCtx, stepCancel := context.WithTimeout(browserCtx, 10*time.Second)
 				err = chromedp.Do(stepCtx,
 					chromedp.SendKeys(chromedp.CSS(`input[name="code"]`), code),

@@ -102,6 +102,35 @@ describe('account pool', () => {
     expect(container.textContent).not.toContain('refresh_token')
   })
 
+  test('marks banned and email-verification accounts in red at their rows', async () => {
+    vi.mocked(channelApi.getCodexPoolAccounts).mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            ...account,
+            id: 31,
+            email: 'banned@example.com',
+            auth_status: 'banned',
+          },
+          {
+            ...account,
+            id: 32,
+            email: 'verify@example.com',
+            auth_status: 'email_verification_required',
+          },
+        ],
+        total: 2,
+      },
+    })
+    renderPage()
+
+    const banned = await screen.findByText('Account banned')
+    expect(banned).toHaveClass('text-destructive')
+    const verification = screen.getByText('Email verification required')
+    expect(verification).toHaveClass('text-destructive')
+  })
+
   test('switches to the reserved WorkBuddy tab and back', async () => {
     const user = userEvent.setup()
     renderPage()

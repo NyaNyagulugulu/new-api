@@ -127,6 +127,9 @@ func SelectPoolAccount(channel *model.Channel, modelName string, excludedAccount
 			continue
 		}
 		hasModelMatch = true
+		if !accounts[i].AuthUsable() {
+			continue
+		}
 		if slices.Contains(excludedAccountIDs, accounts[i].Id) || poolAccountCoolingDown(accounts[i].Id, now) {
 			continue
 		}

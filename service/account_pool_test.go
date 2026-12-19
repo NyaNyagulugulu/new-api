@@ -158,6 +158,33 @@ func TestSelectPoolAccountSkipsCoolingAccounts(t *testing.T) {
 	require.ErrorContains(t, err, "have been tried")
 }
 
+func TestSelectPoolAccountSkipsAccountsRequiringAuthAction(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.CodexAccount{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+
+	accounts := []model.CodexAccount{
+		{Name: "banned", Key: "secret-1", Models: "gpt-6.3-astra", Status: 1, Priority: 10, AuthStatus: model.CodexAuthStatusBanned},
+		{Name: "verify", Key: "secret-2", Models: "gpt-6.3-astra", Status: 1, Priority: 10, AuthStatus: model.CodexAuthStatusEmailVerificationNeeded},
+		{Name: "healthy", Key: "secret-3", Models: "gpt-6.3-astra", Status: 1, Priority: 5, AuthStatus: model.CodexAuthStatusActive},
+	}
+	require.NoError(t, db.Create(&accounts).Error)
+	setting := `{"pool_group":"default"}`
+	pool := &model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}
+
+	selected, _, err := SelectPoolAccount(pool, "gpt-6.3-astra", nil)
+	require.NoError(t, err)
+	require.Equal(t, accounts[2].Id, selected.Id)
+
+	MarkPoolAccountCooldown(accounts[2].Id, time.Hour)
+	t.Cleanup(func() { ClearPoolAccountCooldown(accounts[2].Id) })
+	_, _, err = SelectPoolAccount(pool, "gpt-6.3-astra", nil)
+	require.ErrorContains(t, err, "have been tried")
+}
+
 func TestCodexProxyForChannelFallsBackToPoolProxy(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)

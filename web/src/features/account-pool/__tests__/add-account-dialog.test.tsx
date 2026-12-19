@@ -59,7 +59,7 @@ async function fillPasswordForm(
   )
   await user.type(screen.getByLabelText(/^Password/), 'secret-pass')
   if (options?.totp) {
-    await user.type(screen.getByLabelText(/^TOTP secret/), options.totp)
+    await user.type(screen.getByLabelText(/^TOTP secret or code/), options.totp)
   }
 }
 
@@ -117,11 +117,27 @@ describe('add account dialog', () => {
     )
   })
 
-  test('prompts for a missing TOTP secret and keeps the dialog open', async () => {
+  test('sends a current 6-digit TOTP verification code', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+    await fillPasswordForm(user, { totp: '123 456' })
+    await user.click(screen.getByRole('button', { name: 'Sign in and add' }))
+
+    await waitFor(() =>
+      expect(channelApi.loginCodexPoolAccount).toHaveBeenCalledWith({
+        email: 'user@example.com',
+        password: 'secret-pass',
+        totp_code: '123456',
+      })
+    )
+  })
+
+  test('prompts for TOTP when neither a secret nor a code was entered', async () => {
     vi.mocked(channelApi.loginCodexPoolAccount).mockResolvedValue({
       success: false,
       code: 'codex_totp_required',
-      message_key: 'This account requires a TOTP secret to sign in.',
+      message_key:
+        'This account requires a TOTP secret or verification code to sign in.',
     })
     const user = userEvent.setup()
     const { onOpenChange, onAdded } = renderDialog()
@@ -129,9 +145,9 @@ describe('add account dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in and add' }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('TOTP secret required')
+    expect(alert).toHaveTextContent('TOTP required')
     expect(alert).toHaveTextContent(
-      'This account requires a TOTP secret to sign in.'
+      'This account requires a TOTP secret or verification code to sign in.'
     )
     expect(onAdded).not.toHaveBeenCalled()
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
@@ -153,14 +169,16 @@ describe('add account dialog', () => {
     expect(onAdded).not.toHaveBeenCalled()
   })
 
-  test('rejects an invalid TOTP secret before calling the login API', async () => {
+  test('rejects invalid TOTP input before calling the login API', async () => {
     const user = userEvent.setup()
     renderDialog()
     await fillPasswordForm(user, { totp: 'not-a-valid-secret!' })
     await user.click(screen.getByRole('button', { name: 'Sign in and add' }))
 
     expect(
-      await screen.findByText('Enter a valid Base32 TOTP secret')
+      await screen.findByText(
+        'Enter a valid Base32 TOTP secret or 6-digit code'
+      )
     ).toBeInTheDocument()
     expect(channelApi.loginCodexPoolAccount).not.toHaveBeenCalled()
   })

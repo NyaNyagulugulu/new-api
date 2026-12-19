@@ -3146,7 +3146,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For a stronger password": "For a stronger password",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
@@ -8284,6 +8284,19 @@
     "Enter an email address": "Enter an email address",
     "Enter a valid email address": "Enter a valid email address",
     "Enter a password": "Enter a password",
-    "Global settings": "Global settings"
+    "Global settings": "Global settings",
+    "Account banned": "Account banned",
+    "Email verification required": "Email verification required",
+    "Automatic re-login failed": "Automatic re-login failed",
+    "Re-login required": "Re-login required",
+    "Re-login in progress": "Re-login in progress",
+    "This account has been banned or deactivated.": "This account has been banned or deactivated.",
+    "TOTP secret or code": "TOTP secret or code",
+    "TOTP required": "TOTP required",
+    "Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.": "Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.",
+    "This account requires a TOTP secret or verification code to sign in.": "This account requires a TOTP secret or verification code to sign in.",
+    "Enter a valid Base32 TOTP secret or 6-digit code": "Enter a valid Base32 TOTP secret or 6-digit code",
+    "Enter a 6-digit TOTP verification code": "Enter a 6-digit TOTP verification code",
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "The TOTP verification code was rejected. Check the secret or code and try again."
   }
 }

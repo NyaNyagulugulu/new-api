@@ -53,7 +53,7 @@ import {
 
 import {
   codexLoginFormSchema,
-  normalizeCodexTOTPSecret,
+  parseCodexTOTPInput,
   type CodexLoginFormValues,
 } from '../lib/codex-login'
 
@@ -85,7 +85,7 @@ export function AddAccountDialog(props: AddAccountDialogProps) {
   const [loginError, setLoginError] = useState<LoginError | null>(null)
   const form = useForm<CodexLoginFormValues>({
     resolver: zodResolver(codexLoginFormSchema),
-    defaultValues: { email: '', password: '', totp_secret: '' },
+    defaultValues: { email: '', password: '', totp: '' },
   })
 
   function closeDialog() {
@@ -97,11 +97,12 @@ export function AddAccountDialog(props: AddAccountDialogProps) {
 
   const loginMutation = useMutation({
     mutationFn: async (values: CodexLoginFormValues) => {
-      const totpSecret = normalizeCodexTOTPSecret(values.totp_secret)
+      const totp = parseCodexTOTPInput(values.totp)
       const response = await loginCodexPoolAccount({
         email: values.email.trim(),
         password: values.password,
-        ...(totpSecret ? { totp_secret: totpSecret } : {}),
+        ...(totp.kind === 'secret' ? { totp_secret: totp.value } : {}),
+        ...(totp.kind === 'code' ? { totp_code: totp.value } : {}),
       })
       if (!response.success) throw response
       return response
@@ -116,9 +117,11 @@ export function AddAccountDialog(props: AddAccountDialogProps) {
       if (code === 'codex_totp_required') {
         setLoginError({
           code,
-          message: t('This account requires a TOTP secret to sign in.'),
+          message: t(
+            'This account requires a TOTP secret or verification code to sign in.'
+          ),
         })
-        form.setFocus('totp_secret')
+        form.setFocus('totp')
         return
       }
       if (code?.startsWith('codex_')) {
@@ -263,7 +266,7 @@ export function AddAccountDialog(props: AddAccountDialogProps) {
                   <AlertCircle />
                   <AlertTitle>
                     {loginError.code === 'codex_totp_required'
-                      ? t('TOTP secret required')
+                      ? t('TOTP required')
                       : t('Login failed')}
                   </AlertTitle>
                   <AlertDescription>{loginError.message}</AlertDescription>
@@ -312,22 +315,22 @@ export function AddAccountDialog(props: AddAccountDialogProps) {
 
               <FormField
                 control={form.control}
-                name='totp_secret'
+                name='totp'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('TOTP secret')}</FormLabel>
+                    <FormLabel>{t('TOTP secret or code')}</FormLabel>
                     <FormControl>
                       <PasswordInput
                         {...field}
                         autoComplete='off'
                         spellCheck={false}
-                        placeholder={t('TOTP secret')}
+                        placeholder={t('TOTP secret or code')}
                         disabled={busy}
                       />
                     </FormControl>
                     <FormDescription>
                       {t(
-                        'Optional. Required only when the account has an authenticator app enabled.'
+                        'Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.'
                       )}
                     </FormDescription>
                     <FormMessage />

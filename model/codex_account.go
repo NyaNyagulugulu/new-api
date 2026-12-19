@@ -9,25 +9,38 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	CodexAuthStatusActive                  = "active"
+	CodexAuthStatusReloginPending          = "relogin_pending"
+	CodexAuthStatusReauthRequired          = "reauth_required"
+	CodexAuthStatusLoginFailed             = "login_failed"
+	CodexAuthStatusEmailVerificationNeeded = "email_verification_required"
+	CodexAuthStatusBanned                  = "banned"
+)
+
 // CodexAccount is a pooled Codex credential. It has its own identity and does
 // not occupy a row in the channels table.
 type CodexAccount struct {
-	Id             int    `json:"id"`
-	Name           string `json:"name" gorm:"index"`
-	Email          string `json:"email" gorm:"index"`
-	Key            string `json:"-" gorm:"type:text;not null"`
-	BaseURL        string `json:"base_url" gorm:"type:varchar(255)"`
-	Models         string `json:"models" gorm:"type:text"`
-	Group          string `json:"group" gorm:"type:varchar(64);index"`
-	PoolGroup      string `json:"pool_group" gorm:"type:varchar(64);index"`
-	Proxy          string `json:"proxy" gorm:"type:varchar(255)"`
-	Status         int    `json:"status" gorm:"index"`
-	Priority       int64  `json:"priority" gorm:"bigint"`
-	Weight         uint   `json:"weight" gorm:"bigint"`
-	TestModel      string `json:"test_model" gorm:"type:varchar(128)"`
-	DisabledReason string `json:"disabled_reason" gorm:"type:varchar(255)"`
-	CreatedTime    int64  `json:"created_time" gorm:"bigint"`
-	UpdatedTime    int64  `json:"updated_time" gorm:"bigint"`
+	Id                   int    `json:"id"`
+	Name                 string `json:"name" gorm:"index"`
+	Email                string `json:"email" gorm:"index"`
+	Key                  string `json:"-" gorm:"type:text;not null"`
+	PasswordCiphertext   string `json:"-" gorm:"type:text"`
+	TOTPSecretCiphertext string `json:"-" gorm:"type:text"`
+	AuthStatus           string `json:"auth_status" gorm:"type:varchar(64);index"`
+	AuthUpdatedTime      int64  `json:"auth_updated_time" gorm:"bigint"`
+	BaseURL              string `json:"base_url" gorm:"type:varchar(255)"`
+	Models               string `json:"models" gorm:"type:text"`
+	Group                string `json:"group" gorm:"type:varchar(64);index"`
+	PoolGroup            string `json:"pool_group" gorm:"type:varchar(64);index"`
+	Proxy                string `json:"proxy" gorm:"type:varchar(255)"`
+	Status               int    `json:"status" gorm:"index"`
+	Priority             int64  `json:"priority" gorm:"bigint"`
+	Weight               uint   `json:"weight" gorm:"bigint"`
+	TestModel            string `json:"test_model" gorm:"type:varchar(128)"`
+	DisabledReason       string `json:"disabled_reason" gorm:"type:varchar(255)"`
+	CreatedTime          int64  `json:"created_time" gorm:"bigint"`
+	UpdatedTime          int64  `json:"updated_time" gorm:"bigint"`
 }
 
 func (a *CodexAccount) GetModels() []string {
@@ -59,6 +72,10 @@ func (a *CodexAccount) GetWeight() uint {
 	return a.Weight
 }
 
+func (a *CodexAccount) AuthUsable() bool {
+	return a.AuthStatus == "" || a.AuthStatus == CodexAuthStatusActive
+}
+
 func (a *CodexAccount) Insert() error {
 	now := time.Now().Unix()
 	if a.CreatedTime == 0 {
@@ -79,6 +96,18 @@ func GetCodexAccountById(id int) (*CodexAccount, error) {
 	return &account, nil
 }
 
+func GetCodexAccountByEmail(email string) (*CodexAccount, error) {
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	if normalized == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var account CodexAccount
+	if err := DB.Where("LOWER(email) = ?", normalized).Order("id ASC").First(&account).Error; err != nil {
+		return nil, err
+	}
+	return &account, nil
+}
+
 func UpdateCodexAccount(id int, fields map[string]any) error {
 	if id <= 0 {
 		return errors.New("invalid Codex account ID")
@@ -88,10 +117,6 @@ func UpdateCodexAccount(id int, fields map[string]any) error {
 	}
 	fields["updated_time"] = time.Now().Unix()
 	return DB.Model(&CodexAccount{}).Where("id = ?", id).Updates(fields).Error
-}
-
-func UpdateCodexAccountKey(id int, key string) error {
-	return UpdateCodexAccount(id, map[string]any{"key": key})
 }
 
 func DeleteCodexAccountById(id int) error {

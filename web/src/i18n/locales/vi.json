@@ -3146,7 +3146,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For a stronger password": "Để mật khẩu mạnh hơn",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
@@ -8284,6 +8284,19 @@
     "Enter an email address": "Nhập địa chỉ email",
     "Enter a valid email address": "Nhập địa chỉ email hợp lệ",
     "Enter a password": "Nhập mật khẩu",
-    "Global settings": "Cài đặt chung"
+    "Global settings": "Cài đặt chung",
+    "Account banned": "Tài khoản đã bị cấm",
+    "Email verification required": "Cần xác minh email",
+    "Automatic re-login failed": "Tự động đăng nhập lại thất bại",
+    "Re-login required": "Cần đăng nhập lại",
+    "Re-login in progress": "Đang đăng nhập lại",
+    "This account has been banned or deactivated.": "Tài khoản này đã bị cấm hoặc vô hiệu hóa.",
+    "TOTP secret or code": "Mã bí mật hoặc mã TOTP",
+    "TOTP required": "Cần TOTP",
+    "Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.": "Tùy chọn. Nhập mã bí mật của ứng dụng xác thực để bật đăng nhập lại tự động, hoặc mã 6 chữ số hiện tại để đăng nhập một lần.",
+    "This account requires a TOTP secret or verification code to sign in.": "Tài khoản này cần mã bí mật hoặc mã xác minh TOTP để đăng nhập.",
+    "Enter a valid Base32 TOTP secret or 6-digit code": "Nhập mã bí mật TOTP Base32 hợp lệ hoặc mã 6 chữ số",
+    "Enter a 6-digit TOTP verification code": "Nhập mã xác minh TOTP gồm 6 chữ số",
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "Mã xác minh TOTP bị từ chối. Hãy kiểm tra mã bí mật hoặc mã xác minh và thử lại."
   }
 }

@@ -3146,7 +3146,7 @@
     "footer.columns.related.links.oneApi": "Один API",
     "footer.columns.related.title": "Связанные проекты",
     "footer.defaultCopyright": "Все права защищены.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
+    "footer.newapi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
     "For a stronger password": "Чтобы сделать пароль надёжнее",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Для расширенных пользовательских каналов это действует только для маршрутов /v1/responses без преобразования протокола.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Для каналов, добавленных после 10 мая 2025 г., не нужно удалять \".\" из имён моделей при развёртывании",
@@ -8284,6 +8284,19 @@
     "Enter an email address": "Введите адрес электронной почты",
     "Enter a valid email address": "Введите действительный адрес электронной почты",
     "Enter a password": "Введите пароль",
-    "Global settings": "Глобальные настройки"
+    "Global settings": "Глобальные настройки",
+    "Account banned": "Аккаунт заблокирован",
+    "Email verification required": "Требуется подтверждение электронной почты",
+    "Automatic re-login failed": "Не удалось автоматически войти снова",
+    "Re-login required": "Требуется повторный вход",
+    "Re-login in progress": "Выполняется повторный вход",
+    "This account has been banned or deactivated.": "Этот аккаунт заблокирован или отключён.",
+    "TOTP secret or code": "Секрет или код TOTP",
+    "TOTP required": "Требуется TOTP",
+    "Optional. Enter an authenticator secret to enable automatic re-login, or a current 6-digit code for a one-time sign-in.": "Необязательно. Введите секрет аутентификатора для автоматического повторного входа или текущий 6-значный код для однократного входа.",
+    "This account requires a TOTP secret or verification code to sign in.": "Для входа в эту учетную запись требуется секрет TOTP или код подтверждения.",
+    "Enter a valid Base32 TOTP secret or 6-digit code": "Введите действительный секрет TOTP в формате Base32 или 6-значный код",
+    "Enter a 6-digit TOTP verification code": "Введите 6-значный код подтверждения TOTP",
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "Код подтверждения TOTP отклонен. Проверьте секрет или код и повторите попытку."
   }
 }

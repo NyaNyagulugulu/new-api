@@ -122,6 +122,38 @@ type AccountRowProps = {
   busy: boolean
 }
 
+function AccountAuthStatus(props: { status?: string }) {
+  const { t } = useTranslation()
+  switch (props.status) {
+    case 'banned':
+      return (
+        <div className='text-destructive text-xs'>{t('Account banned')}</div>
+      )
+    case 'email_verification_required':
+      return (
+        <div className='text-destructive text-xs'>
+          {t('Email verification required')}
+        </div>
+      )
+    case 'reauth_required':
+      return (
+        <div className='text-destructive text-xs'>{t('Re-login required')}</div>
+      )
+    case 'login_failed':
+      return (
+        <div className='text-destructive text-xs'>
+          {t('Automatic re-login failed')}
+        </div>
+      )
+    case 'relogin_pending':
+      return (
+        <div className='text-warning text-xs'>{t('Re-login in progress')}</div>
+      )
+    default:
+      return null
+  }
+}
+
 function AccountRow(props: AccountRowProps) {
   const { t } = useTranslation()
   const usage = usageFor(props.usage)
@@ -132,6 +164,7 @@ function AccountRow(props: AccountRowProps) {
         <div className='min-w-0'>
           <div className='truncate font-medium' title={props.account.email}>
             {props.account.email || t('Unknown')}
+            <AccountAuthStatus status={props.account.auth_status} />
             {!props.account.valid && (
               <div className='text-destructive text-xs'>
                 {t('Invalid credentials')}

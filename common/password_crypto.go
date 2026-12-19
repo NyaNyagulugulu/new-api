@@ -19,7 +19,16 @@ import (
 
 const passwordEncryptionKeyBits = 2048
 
-var ErrPasswordEncryptionInvalid = errors.New("password encryption payload is invalid")
+const (
+	serverSecretEnvelopeVersion = "v1"
+	maxServerSecretBytes        = 8 * 1024
+)
+
+var (
+	ErrPasswordEncryptionInvalid = errors.New("password encryption payload is invalid")
+	ErrServerSecretUnavailable   = errors.New("server secret encryption is unavailable")
+	ErrServerSecretInvalid       = errors.New("server secret payload is invalid")
+)
 
 var passwordEncryptionState struct {
 	sync.RWMutex
@@ -93,6 +102,115 @@ func PasswordEncryptionPublicKey() (keyID string, publicKeyPEM string) {
 	passwordEncryptionState.RLock()
 	defer passwordEncryptionState.RUnlock()
 	return passwordEncryptionState.keyID, passwordEncryptionState.publicKey
+}
+
+// EncryptServerSecret protects credentials persisted by the server with its
+// active RSA key and a fresh AES-256-GCM data key. The domain separates
+// ciphertexts used for different kinds of stored credentials.
+func EncryptServerSecret(domain, plaintext string) (string, error) {
+	if domain == "" || len(domain) > 64 || strings.ContainsAny(domain, ":") {
+		return "", ErrServerSecretInvalid
+	}
+	if len(plaintext) > maxServerSecretBytes {
+		return "", ErrServerSecretInvalid
+	}
+
+	passwordEncryptionState.RLock()
+	privateKey := passwordEncryptionState.privateKey
+	keyID := passwordEncryptionState.keyID
+	passwordEncryptionState.RUnlock()
+	if privateKey == nil || keyID == "" {
+		return "", ErrServerSecretUnavailable
+	}
+
+	dataKey := make([]byte, 32)
+	if _, err := rand.Read(dataKey); err != nil {
+		return "", fmt.Errorf("generate server secret key: %w", err)
+	}
+	nonce := make([]byte, 12)
+	if _, err := rand.Read(nonce); err != nil {
+		return "", fmt.Errorf("generate server secret nonce: %w", err)
+	}
+	block, err := aes.NewCipher(dataKey)
+	if err != nil {
+		return "", ErrServerSecretInvalid
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", ErrServerSecretInvalid
+	}
+	wrappedKey, err := rsa.EncryptOAEP(
+		sha256.New(),
+		rand.Reader,
+		&privateKey.PublicKey,
+		dataKey,
+		[]byte("server-secret-key:"+domain+":"+keyID),
+	)
+	if err != nil {
+		return "", fmt.Errorf("wrap server secret key: %w", err)
+	}
+	ciphertext := gcm.Seal(nil, nonce, []byte(plaintext), []byte("server-secret:"+domain+":"+keyID))
+	return strings.Join([]string{
+		serverSecretEnvelopeVersion,
+		keyID,
+		base64.StdEncoding.EncodeToString(wrappedKey),
+		base64.StdEncoding.EncodeToString(nonce),
+		base64.StdEncoding.EncodeToString(ciphertext),
+	}, "."), nil
+}
+
+func DecryptServerSecret(domain, ciphertext string) (string, error) {
+	if domain == "" || len(domain) > 64 || strings.ContainsAny(domain, ":") {
+		return "", ErrServerSecretInvalid
+	}
+
+	passwordEncryptionState.RLock()
+	privateKey := passwordEncryptionState.privateKey
+	keyID := passwordEncryptionState.keyID
+	passwordEncryptionState.RUnlock()
+	if privateKey == nil || keyID == "" {
+		return "", ErrServerSecretUnavailable
+	}
+
+	parts := strings.Split(ciphertext, ".")
+	if len(parts) != 5 || parts[0] != serverSecretEnvelopeVersion || parts[1] != keyID {
+		return "", ErrServerSecretInvalid
+	}
+	wrappedKey, err := base64.StdEncoding.Strict().DecodeString(parts[2])
+	if err != nil || len(wrappedKey) != privateKey.Size() {
+		return "", ErrServerSecretInvalid
+	}
+	nonce, err := base64.StdEncoding.Strict().DecodeString(parts[3])
+	if err != nil || len(nonce) != 12 {
+		return "", ErrServerSecretInvalid
+	}
+	sealed, err := base64.StdEncoding.Strict().DecodeString(parts[4])
+	if err != nil || len(sealed) <= 16 || len(sealed) > maxServerSecretBytes+16 {
+		return "", ErrServerSecretInvalid
+	}
+	dataKey, err := rsa.DecryptOAEP(
+		sha256.New(),
+		rand.Reader,
+		privateKey,
+		wrappedKey,
+		[]byte("server-secret-key:"+domain+":"+keyID),
+	)
+	if err != nil || len(dataKey) != 32 {
+		return "", ErrServerSecretInvalid
+	}
+	block, err := aes.NewCipher(dataKey)
+	if err != nil {
+		return "", ErrServerSecretInvalid
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", ErrServerSecretInvalid
+	}
+	plaintext, err := gcm.Open(nil, nonce, sealed, []byte("server-secret:"+domain+":"+keyID))
+	if err != nil {
+		return "", ErrServerSecretInvalid
+	}
+	return string(plaintext), nil
 }
 
 // DecryptPassword accepts legacy RSA-OAEP/SHA-256 ciphertext and v2 envelopes.

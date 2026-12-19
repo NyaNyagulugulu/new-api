@@ -42,6 +42,9 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 		return PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}
 	}
 	code := err.StatusCode
+	if code == http.StatusUnauthorized && c.GetInt("pool_account_id") > 0 && RelayErrorSource(err) != "local" {
+		return PolicyDecision{Action: "retry", Reason: "pool_account_unauthorized", Source: "system"}
+	}
 	if code >= 200 && code < 300 {
 		return PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}
 	}
@@ -67,12 +70,20 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 	}
 	upstreamURLs := common.UpstreamAddresses(c)
 	logger.LogError(c, common.LogText("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.LocalLogPreview(err.MaskSensitiveErrorWithStatusCode(upstreamURLs...))))
-	if c != nil && channelError.ChannelType == constant.ChannelTypeAccountPool && err.StatusCode == http.StatusTooManyRequests {
-		if accountID := c.GetInt("pool_account_id"); accountID > 0 {
-			MarkPoolAccountCooldown(accountID, err.RetryAfter)
+	if c != nil && channelError.ChannelType == constant.ChannelTypeAccountPool {
+		accountID := c.GetInt("pool_account_id")
+		if accountID > 0 {
+			switch err.StatusCode {
+			case http.StatusTooManyRequests:
+				MarkPoolAccountCooldown(accountID, err.RetryAfter)
+			case http.StatusUnauthorized:
+				if RelayErrorSource(err) != "local" {
+					handleCodexAccountUnauthorized(accountID)
+				}
+			}
 		}
 	}
-	if ShouldDisableChannel(err) && channelError.AutoBan {
+	if shouldAutoDisableChannel(channelError, err) {
 		reason := err.MaskSensitiveErrorWithStatusCode(upstreamURLs...)
 		gopool.Go(func() {
 			DisableChannel(channelError, reason)
@@ -80,6 +91,16 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 	}
 
 	RecordRelayErrorLog(c, channelError.ChannelId, err, relayInfo)
+}
+
+// Account pool failures belong to one credential row; disabling the pool
+// channel would prevent the request and later traffic from using healthy
+// accounts in the same pool.
+func shouldAutoDisableChannel(channelError types.ChannelError, err *types.NewAPIError) bool {
+	if channelError.ChannelType == constant.ChannelTypeAccountPool {
+		return false
+	}
+	return channelError.AutoBan && ShouldDisableChannel(err)
 }
 
 // RecordRelayErrorLog writes the error log of a failed relay request when

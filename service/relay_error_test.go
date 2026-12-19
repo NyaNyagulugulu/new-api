@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
@@ -229,6 +230,62 @@ func TestDecideRelayRetryReasons(t *testing.T) {
 			assert.Equal(t, tc.want.Action == "retry", ShouldRetryRelayError(c, tc.err, tc.retries))
 		})
 	}
+}
+
+func TestDecideRelayRetryForcesUnauthorizedPoolAccountFailover(t *testing.T) {
+	previousRanges := operation_setting.AutomaticRetryStatusCodeRanges
+	operation_setting.AutomaticRetryStatusCodeRanges = []operation_setting.StatusCodeRange{{Start: http.StatusBadRequest, End: http.StatusBadRequest}}
+	t.Cleanup(func() {
+		operation_setting.AutomaticRetryStatusCodeRanges = previousRanges
+	})
+
+	upstreamErr := types.NewOpenAIError(
+		errors.New("Encountered invalidated oauth token for user"),
+		types.ErrorCodeBadResponseStatusCode,
+		http.StatusUnauthorized,
+	)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("pool_account_id", 7)
+	assert.Equal(t, PolicyDecision{
+		Action: "retry",
+		Reason: "pool_account_unauthorized",
+		Source: "system",
+	}, DecideRelayRetry(c, upstreamErr, 1))
+
+	localErr := types.NewErrorWithStatusCode(
+		errors.New("local rejection"),
+		types.ErrorCodeConvertRequestFailed,
+		http.StatusUnauthorized,
+	)
+	assert.Equal(t, PolicyDecision{
+		Action: "stop",
+		Reason: "status_not_retryable",
+		Source: "global",
+	}, DecideRelayRetry(c, localErr, 1))
+}
+
+func TestShouldAutoDisableChannelSkipsAccountPool(t *testing.T) {
+	previousAutoDisable := common.AutomaticDisableChannelEnabled
+	common.AutomaticDisableChannelEnabled = true
+	t.Cleanup(func() { common.AutomaticDisableChannelEnabled = previousAutoDisable })
+
+	err := types.NewOpenAIError(
+		errors.New("Encountered invalidated oauth token for user"),
+		types.ErrorCodeBadResponseStatusCode,
+		http.StatusUnauthorized,
+	)
+	assert.False(t, shouldAutoDisableChannel(types.ChannelError{
+		ChannelType: constant.ChannelTypeAccountPool,
+		AutoBan:     true,
+	}, err))
+	assert.True(t, shouldAutoDisableChannel(types.ChannelError{
+		ChannelType: constant.ChannelTypeOpenAI,
+		AutoBan:     true,
+	}, err))
+	assert.False(t, shouldAutoDisableChannel(types.ChannelError{
+		ChannelType: constant.ChannelTypeOpenAI,
+		AutoBan:     false,
+	}, err))
 }
 
 func TestRequestPolicyEventsReachLogAdminInfo(t *testing.T) {

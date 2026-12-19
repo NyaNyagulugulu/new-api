@@ -66,7 +66,7 @@ func runCodexCredentialAutoRefreshOnce() {
 	for {
 		var accounts []*model.CodexAccount
 		err := model.DB.
-			Select("id", "name", "key", "status").
+			Select("id", "name", "key", "status", "auth_status").
 			Where("status = ? OR status = ?", common.ChannelStatusEnabled, common.ChannelStatusAutoDisabled).
 			Order("id asc").
 			Limit(codexCredentialRefreshBatchSize).
@@ -86,6 +86,17 @@ func runCodexCredentialAutoRefreshOnce() {
 				continue
 			}
 			scanned++
+
+			switch account.AuthStatus {
+			case model.CodexAuthStatusReloginPending:
+				handleCodexAccountUnauthorized(account.Id)
+				continue
+			case model.CodexAuthStatusReauthRequired,
+				model.CodexAuthStatusLoginFailed,
+				model.CodexAuthStatusEmailVerificationNeeded,
+				model.CodexAuthStatusBanned:
+				continue
+			}
 
 			rawKey := strings.TrimSpace(account.Key)
 			if rawKey == "" {

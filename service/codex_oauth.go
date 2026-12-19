@@ -26,6 +26,8 @@ type CodexOAuthTokenResult struct {
 	ExpiresAt    time.Time
 }
 
+var ErrCodexOAuthRefreshInvalidated = errors.New("codex oauth refresh token was invalidated")
+
 func RefreshCodexOAuthToken(ctx context.Context, refreshToken string) (*CodexOAuthTokenResult, error) {
 	return RefreshCodexOAuthTokenWithProxy(ctx, refreshToken, "")
 }
@@ -72,12 +74,31 @@ func refreshCodexOAuthToken(
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int    `json:"expires_in"`
+		Error        any    `json:"error"`
 	}
 
 	if err := common.DecodeJson(resp.Body, &payload); err != nil {
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < http.StatusInternalServerError {
+			lowerError := strings.ToLower(fmt.Sprint(payload.Error))
+			for _, marker := range []string{
+				"refresh_token_invalidated",
+				"refresh_token_expired",
+				"refresh token invalidated",
+				"refresh token expired",
+				"invalid refresh token",
+				"invalid_grant",
+				"token_revoked",
+				"session has ended",
+				"please log in again",
+			} {
+				if strings.Contains(lowerError, marker) {
+					return nil, fmt.Errorf("%w: status=%d", ErrCodexOAuthRefreshInvalidated, resp.StatusCode)
+				}
+			}
+		}
 		return nil, fmt.Errorf("codex oauth refresh failed: status=%d", resp.StatusCode)
 	}
 
