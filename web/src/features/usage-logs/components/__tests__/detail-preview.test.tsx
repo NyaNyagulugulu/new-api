@@ -17,11 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from '@tanstack/react-table'
+import { flexRender, type CellContext } from '@tanstack/react-table'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -78,18 +74,21 @@ function DetailPreview(props: {
   other: LogOtherData
   isAdmin: boolean
   type?: number
+  columnId?: string
 }) {
-  const table = useReactTable({
-    data: [makeLog(props.other, props.type)],
-    columns: useCommonLogsColumns(props.isAdmin, false),
-    getCoreRowModel: getCoreRowModel(),
-  })
-  const cell = table
-    .getRowModel()
-    .rows[0].getAllCells()
-    .find((item) => item.column.id === 'content')
-  if (!cell) throw new Error('The log must have a content column')
-  return flexRender(cell.column.columnDef.cell, cell.getContext())
+  const columnId = props.columnId ?? 'content'
+  const columns = useCommonLogsColumns(props.isAdmin, false)
+  const column = columns.find(
+    (entry) =>
+      (entry.id ?? ('accessorKey' in entry ? entry.accessorKey : undefined)) ===
+      columnId
+  )
+  if (!column) throw new Error(`The log must have a ${columnId} column`)
+  const context = {
+    row: { original: makeLog(props.other, props.type) },
+    getValue: () => undefined,
+  } as unknown as CellContext<UsageLog, unknown>
+  return flexRender(column.cell, context)
 }
 const plugin = {
   key: 'incho',
@@ -131,6 +130,37 @@ function renderPreview(other: LogOtherData, isAdmin = true, type?: number) {
   )
   return screen.getByRole('button', { name: /./ })
 }
+
+function renderModelPreview(other: LogOtherData) {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <DetailPreview
+          other={other}
+          isAdmin={false}
+          type={2}
+          columnId='model_name'
+        />
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+}
+
+test('marks Fast service tier usage in the model column', () => {
+  renderModelPreview({
+    service_tier: 'priority',
+    fast_mode: true,
+    request_rules: [
+      {
+        cond: 'param("service_tier") == "priority" || param("service_tier") == "fast"',
+        multiplier: 2,
+        matched: true,
+      },
+    ],
+  })
+
+  expect(screen.getByText('Fast ×2')).toBeVisible()
+})
 
 test('keeps log details open when the parent refreshes with unchanged data', async () => {
   const other = { model_price: 0.25 }

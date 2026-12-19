@@ -346,7 +346,25 @@ describe('usage facts billing details', () => {
     expect(screen.getByText('Total Cost')).toBeInTheDocument()
   })
 
-  test('shows the Fast service tier in log details', () => {
+  test('shows the Fast service tier and doubled multiplier in log details', () => {
+    queryClients.push(
+      renderDetails({
+        service_tier: 'priority',
+        fast_mode: true,
+        request_rules: [
+          {
+            cond: 'param("service_tier") == "priority" || param("service_tier") == "fast"',
+            multiplier: 2,
+            matched: true,
+          },
+        ],
+      })
+    )
+
+    expect(rowValue('Service Tier')).toBe('Fast ×2')
+  })
+
+  test('shows Fast for legacy service tier logs without a rule trace', () => {
     queryClients.push(renderDetails({ service_tier: 'priority' }))
 
     expect(rowValue('Service Tier')).toBe('Fast')

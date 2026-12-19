@@ -196,20 +196,30 @@ func TestCodexModelCatalogListsAccessibleModels(t *testing.T) {
 
 	gpt56 := payload.Models[modelsBySlug["gpt-5.6-sol"]]
 	assert.Equal(t, "medium", gpt56.DefaultReasoningLevel)
-	assert.Len(t, gpt56.SupportedReasoningLevels, 3)
+	require.Len(t, gpt56.SupportedReasoningLevels, 6)
+	assert.Equal(t, []string{"low", "medium", "high", "xhigh", "max", "ultra"}, []string{
+		gpt56.SupportedReasoningLevels[0].Effort,
+		gpt56.SupportedReasoningLevels[1].Effort,
+		gpt56.SupportedReasoningLevels[2].Effort,
+		gpt56.SupportedReasoningLevels[3].Effort,
+		gpt56.SupportedReasoningLevels[4].Effort,
+		gpt56.SupportedReasoningLevels[5].Effort,
+	})
 	assert.Equal(t, []string{"fast"}, gpt56.AdditionalSpeedTiers)
 	require.Len(t, gpt56.ServiceTiers, 1)
 	assert.Equal(t, "priority", gpt56.ServiceTiers[0].ID)
 
 	gpt63 := payload.Models[modelsBySlug["gpt-6.3-astra"]]
 	assert.Equal(t, "medium", gpt63.DefaultReasoningLevel)
-	require.Len(t, gpt63.SupportedReasoningLevels, 5)
-	assert.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, []string{
+	require.Len(t, gpt63.SupportedReasoningLevels, 7)
+	assert.Equal(t, []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}, []string{
 		gpt63.SupportedReasoningLevels[0].Effort,
 		gpt63.SupportedReasoningLevels[1].Effort,
 		gpt63.SupportedReasoningLevels[2].Effort,
 		gpt63.SupportedReasoningLevels[3].Effort,
 		gpt63.SupportedReasoningLevels[4].Effort,
+		gpt63.SupportedReasoningLevels[5].Effort,
+		gpt63.SupportedReasoningLevels[6].Effort,
 	})
 	assert.Equal(t, []string{"fast"}, gpt63.AdditionalSpeedTiers)
 	require.Len(t, gpt63.ServiceTiers, 1)

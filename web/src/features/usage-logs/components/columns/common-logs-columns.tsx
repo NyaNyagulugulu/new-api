@@ -58,6 +58,7 @@ import type { UsageLog } from '../../data/schema'
 import {
   formatModelName,
   decodeBillingExprB64,
+  getFastServiceTierInfo,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   parseLogOther,
@@ -697,15 +698,31 @@ export function useCommonLogsColumns(
           if (!isDisplayableLogType(log.type)) return null
 
           const modelInfo = formatModelName(log)
-          const requestPlugins = parseLogOther(log.other)?.request_plugins
+          const other = parseLogOther(log.other)
+          const requestPlugins = other?.request_plugins
+          const fastTier = getFastServiceTierInfo(other)
+          let fastTierLabel = ''
+          if (fastTier) {
+            fastTierLabel = fastTier.multiplier
+              ? `${t('Fast')} ×${fastTier.multiplier}`
+              : t('Fast')
+          }
 
           return (
-            <div className='flex w-fit flex-col gap-0.5'>
+            <div className='flex w-fit flex-col items-start gap-0.5'>
               <ModelBadge
                 modelName={modelInfo.name}
                 actualModel={modelInfo.actualModel}
                 responseModel={modelInfo.responseModel}
               />
+              {fastTier && (
+                <StatusBadge
+                  label={fastTierLabel}
+                  variant='orange'
+                  size='sm'
+                  copyable={false}
+                />
+              )}
               {requestPlugins?.length ? (
                 <RequestPluginLogMarker items={requestPlugins} />
               ) : null}

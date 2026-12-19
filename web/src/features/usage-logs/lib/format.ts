@@ -174,6 +174,33 @@ export function parseLogOther(other: string): LogOtherData | null {
   }
 }
 
+export interface FastServiceTierInfo {
+  tier: string
+  multiplier: number | null
+}
+
+/** Detect an effective Codex Fast service tier and its matched billing multiplier. */
+export function getFastServiceTierInfo(
+  other: LogOtherData | null | undefined
+): FastServiceTierInfo | null {
+  if (!other) return null
+  const tier = other.service_tier?.trim().toLowerCase()
+  if (tier !== 'priority' && tier !== 'fast' && other.fast_mode !== true) {
+    return null
+  }
+  const matchedRule = (other.request_rules ?? []).find(
+    (rule) =>
+      rule.matched &&
+      Number.isFinite(rule.multiplier) &&
+      rule.multiplier > 0 &&
+      rule.cond?.toLowerCase().includes('service_tier')
+  )
+  return {
+    tier: tier || 'priority',
+    multiplier: matchedRule ? matchedRule.multiplier : null,
+  }
+}
+
 export function getReasoningEffortVariant(
   effort: string | undefined
 ): StatusBadgeProps['variant'] {

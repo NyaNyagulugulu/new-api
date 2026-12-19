@@ -80,6 +80,7 @@ import {
   getParamOverrideActionLabel,
   parseAuditLine,
   decodeBillingExprB64,
+  getFastServiceTierInfo,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   isViolationFeeLog,
@@ -683,7 +684,16 @@ export function DetailsDialog(props: DetailsDialogProps) {
     other?.reasoning_effort
   )
   const serviceTier = other?.service_tier?.trim().toLowerCase()
-  const serviceTierIsFast = serviceTier === 'priority' || serviceTier === 'fast'
+  const fastTier = getFastServiceTierInfo(other)
+  const displayServiceTier = serviceTier || (fastTier ? 'priority' : '')
+  let serviceTierLabel = displayServiceTier
+  let serviceTierVariant: StatusBadgeProps['variant'] = 'grey'
+  if (fastTier) {
+    serviceTierLabel = fastTier.multiplier
+      ? `${t('Fast')} ×${fastTier.multiplier}`
+      : t('Fast')
+    serviceTierVariant = 'orange'
+  }
 
   return (
     <Dialog
@@ -1192,13 +1202,13 @@ export function DetailsDialog(props: DetailsDialogProps) {
         )}
 
         {/* Service tier */}
-        {serviceTier && (
+        {displayServiceTier && (
           <DetailRow
             label={t('Service Tier')}
             value={
               <StatusBadge
-                label={serviceTierIsFast ? t('Fast') : serviceTier}
-                variant={serviceTierIsFast ? 'orange' : 'grey'}
+                label={serviceTierLabel}
+                variant={serviceTierVariant}
                 size='sm'
                 copyable={false}
               />

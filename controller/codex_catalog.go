@@ -79,18 +79,35 @@ var codexFastCapableModels = map[string]struct{}{
 	"codex-auto-review": {},
 }
 
-var codexDefaultReasoningLevels = []codexReasoningPreset{
-	{Effort: "low", Description: "Fast responses with lighter reasoning"},
-	{Effort: "medium", Description: "Balanced speed and reasoning depth"},
-	{Effort: "high", Description: "Greater reasoning depth for complex tasks"},
+var codexDefaultReasoningEfforts = []string{"low", "medium", "high"}
+
+var codexReasoningDescriptions = map[string]string{
+	"low":        "Fast responses with lighter reasoning",
+	"medium":     "Balanced speed and reasoning depth",
+	"high":       "Greater reasoning depth for complex tasks",
+	"xhigh":      "Extra high reasoning depth for complex problems",
+	"max":        "Maximum reasoning depth for the hardest problems",
+	"ultra":      "Maximum reasoning with automatic task delegation",
+	"persistent": "Keep working on long-running tasks",
 }
 
-var codexGPT63ReasoningLevels = []codexReasoningPreset{
-	{Effort: "low", Description: "Fast responses with lighter reasoning"},
-	{Effort: "medium", Description: "Balanced speed and reasoning depth"},
-	{Effort: "high", Description: "Greater reasoning depth for complex tasks"},
-	{Effort: "xhigh", Description: "Extra high reasoning depth for complex problems"},
-	{Effort: "max", Description: "Maximum reasoning depth for the hardest problems"},
+// Official reasoning efforts advertised by the upstream Codex catalog for each
+// fast-capable model. Models not listed here keep the default low/medium/high
+// levels when they support reasoning.
+var codexModelReasoningEfforts = map[string][]string{
+	"gpt-6.3-astra":     {"low", "medium", "high", "xhigh", "max", "ultra", "persistent"},
+	"gpt-6.2-astra":     {"low", "medium", "high", "xhigh", "max", "ultra"},
+	"gpt-6.2-sol":       {"low", "medium", "high", "xhigh", "max", "ultra"},
+	"gpt-6.1-terra":     {"low", "medium", "high", "xhigh", "max", "ultra"},
+	"gpt-6.1-sol":       {"low", "medium", "high", "xhigh", "max", "ultra"},
+	"gpt-6-astra":       {"low", "medium", "high", "xhigh", "max", "ultra"},
+	"gpt-6-sol":         {"low", "medium", "high", "xhigh", "max", "ultra"},
+	"gpt-6-luna":        {"low", "medium", "high", "xhigh", "max"},
+	"gpt-5.6-sol":       {"low", "medium", "high", "xhigh", "max", "ultra"},
+	"gpt-5.6-terra":     {"low", "medium", "high", "xhigh", "max", "ultra"},
+	"gpt-5.6-luna":      {"low", "medium", "high", "xhigh", "max"},
+	"gpt-reserve":       {"low", "medium", "high", "xhigh", "max"},
+	"codex-auto-review": {"low", "medium", "high", "xhigh", "max"},
 }
 
 func CodexListModels(c *gin.Context) {
@@ -173,12 +190,19 @@ func codexReasoningLevels(modelName string) ([]codexReasoningPreset, *string) {
 	if !codexModelSupportsReasoning(modelName) {
 		return []codexReasoningPreset{}, nil
 	}
-	levels := codexDefaultReasoningLevels
-	if codexModelCapabilityBase(modelName) == "gpt-6.3-astra" {
-		levels = codexGPT63ReasoningLevels
+	efforts := codexDefaultReasoningEfforts
+	if configured, ok := codexModelReasoningEfforts[codexModelCapabilityBase(modelName)]; ok {
+		efforts = configured
+	}
+	levels := make([]codexReasoningPreset, 0, len(efforts))
+	for _, effort := range efforts {
+		levels = append(levels, codexReasoningPreset{
+			Effort:      effort,
+			Description: codexReasoningDescriptions[effort],
+		})
 	}
 	defaultReasoning := "medium"
-	return slices.Clone(levels), &defaultReasoning
+	return levels, &defaultReasoning
 }
 
 func buildCodexCatalogModel(modelName string, priority int, supportsFast bool) codexCatalogModel {

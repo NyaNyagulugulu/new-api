@@ -315,6 +315,7 @@ export interface LogOtherData {
   usage_facts?: Record<string, string | number>
   reasoning_effort?: string
   service_tier?: string
+  fast_mode?: boolean
   image?: boolean
   image_ratio?: number
   image_output?: number

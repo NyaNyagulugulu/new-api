@@ -1006,6 +1006,7 @@ func TestPostTextConsumeQuotaBillsFastServiceTierTwiceAndLogsIt(t *testing.T) {
 	var other map[string]any
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
 	assert.Equal(t, "priority", other["service_tier"])
+	assert.Equal(t, true, other["fast_mode"])
 	rules, ok := other["request_rules"].([]any)
 	require.True(t, ok)
 	require.Len(t, rules, 1)
