@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -116,9 +117,18 @@ func TestCodexModelCatalogListsAccessibleModels(t *testing.T) {
 		ExpiredTime:    -1,
 		UnlimitedQuota: true,
 	}).Error)
+	require.NoError(t, model.DB.Create(&model.Channel{
+		Id:            1,
+		Type:          constant.ChannelTypeAccountPool,
+		Status:        common.ChannelStatusEnabled,
+		Name:          "codex-pool",
+		Models:        "gpt-4.1,gpt-5.6-sol,gpt-6.3-astra,text-embedding-3-small,gpt-image-1",
+		OtherSettings: `{"allow_service_tier":true}`,
+	}).Error)
 	require.NoError(t, model.DB.Create(&[]model.Ability{
 		{Group: "default", Model: "gpt-4.1", ChannelId: 1, Enabled: true},
 		{Group: "default", Model: "gpt-5.6-sol", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "gpt-6.3-astra", ChannelId: 1, Enabled: true},
 		{Group: "default", Model: "text-embedding-3-small", ChannelId: 1, Enabled: true},
 		{Group: "default", Model: "gpt-image-1", ChannelId: 1, Enabled: true},
 	}).Error)
@@ -151,6 +161,12 @@ func TestCodexModelCatalogListsAccessibleModels(t *testing.T) {
 			SupportedReasoningLevels []struct {
 				Effort string `json:"effort"`
 			} `json:"supported_reasoning_levels"`
+			AdditionalSpeedTiers []string `json:"additional_speed_tiers"`
+			ServiceTiers         []struct {
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				Description string `json:"description"`
+			} `json:"service_tiers"`
 			TruncationPolicy struct {
 				Mode  string `json:"mode"`
 				Limit int    `json:"limit"`
@@ -158,7 +174,7 @@ func TestCodexModelCatalogListsAccessibleModels(t *testing.T) {
 		} `json:"models"`
 	}
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
-	require.Len(t, payload.Models, 2)
+	require.Len(t, payload.Models, 3)
 
 	modelsBySlug := make(map[string]int, len(payload.Models))
 	for i, catalogModel := range payload.Models {
@@ -175,10 +191,137 @@ func TestCodexModelCatalogListsAccessibleModels(t *testing.T) {
 	gpt41 := payload.Models[modelsBySlug["gpt-4.1"]]
 	assert.Empty(t, gpt41.SupportedReasoningLevels)
 	assert.Empty(t, gpt41.DefaultReasoningLevel)
+	assert.Empty(t, gpt41.AdditionalSpeedTiers)
+	assert.Empty(t, gpt41.ServiceTiers)
 
 	gpt56 := payload.Models[modelsBySlug["gpt-5.6-sol"]]
 	assert.Equal(t, "medium", gpt56.DefaultReasoningLevel)
 	assert.Len(t, gpt56.SupportedReasoningLevels, 3)
+	assert.Equal(t, []string{"fast"}, gpt56.AdditionalSpeedTiers)
+	require.Len(t, gpt56.ServiceTiers, 1)
+	assert.Equal(t, "priority", gpt56.ServiceTiers[0].ID)
+
+	gpt63 := payload.Models[modelsBySlug["gpt-6.3-astra"]]
+	assert.Equal(t, "medium", gpt63.DefaultReasoningLevel)
+	require.Len(t, gpt63.SupportedReasoningLevels, 5)
+	assert.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, []string{
+		gpt63.SupportedReasoningLevels[0].Effort,
+		gpt63.SupportedReasoningLevels[1].Effort,
+		gpt63.SupportedReasoningLevels[2].Effort,
+		gpt63.SupportedReasoningLevels[3].Effort,
+		gpt63.SupportedReasoningLevels[4].Effort,
+	})
+	assert.Equal(t, []string{"fast"}, gpt63.AdditionalSpeedTiers)
+	require.Len(t, gpt63.ServiceTiers, 1)
+	assert.Equal(t, "priority", gpt63.ServiceTiers[0].ID)
+	assert.Equal(t, "Fast", gpt63.ServiceTiers[0].Name)
+	assert.Equal(t, "Faster inference", gpt63.ServiceTiers[0].Description)
+}
+
+func TestCodexModelCatalogFastDependsOnServingChannel(t *testing.T) {
+	originalSelfUseMode := operation_setting.SelfUseModeEnabled
+	operation_setting.SelfUseModeEnabled = true
+	t.Cleanup(func() {
+		operation_setting.SelfUseModeEnabled = originalSelfUseMode
+	})
+
+	tests := []struct {
+		name        string
+		channelType int
+		settings    string
+		setting     string
+		wantFast    bool
+	}{
+		{
+			name:        "codex pool with service tier passthrough",
+			channelType: constant.ChannelTypeAccountPool,
+			settings:    `{"allow_service_tier":true}`,
+			wantFast:    true,
+		},
+		{
+			name:        "codex channel with body passthrough",
+			channelType: constant.ChannelTypeCodex,
+			setting:     `{"pass_through_body_enabled":true}`,
+			wantFast:    true,
+		},
+		{
+			name:        "codex pool without passthrough",
+			channelType: constant.ChannelTypeAccountPool,
+			wantFast:    false,
+		},
+		{
+			name:        "non-codex channel does not advertise fast",
+			channelType: constant.ChannelTypeOpenAI,
+			settings:    `{"allow_service_tier":true}`,
+			wantFast:    false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupRelayRouterTestDB(t)
+
+			user := model.User{
+				Username: "codex-fast-user",
+				Status:   common.UserStatusEnabled,
+				Group:    "default",
+				Quota:    100,
+			}
+			require.NoError(t, model.DB.Create(&user).Error)
+			require.NoError(t, model.DB.Create(&model.Token{
+				UserId:         user.Id,
+				Key:            "codexfasttestkey",
+				Status:         common.TokenStatusEnabled,
+				ExpiredTime:    -1,
+				UnlimitedQuota: true,
+			}).Error)
+
+			channel := model.Channel{
+				Id:            1,
+				Type:          tt.channelType,
+				Status:        common.ChannelStatusEnabled,
+				Name:          "codex-fast-test",
+				Models:        "gpt-6.3-astra",
+				OtherSettings: tt.settings,
+			}
+			if tt.setting != "" {
+				channel.Setting = &tt.setting
+			}
+			require.NoError(t, model.DB.Create(&channel).Error)
+			require.NoError(t, model.DB.Create(&model.Ability{
+				Group: "default", Model: "gpt-6.3-astra", ChannelId: 1, Enabled: true,
+			}).Error)
+
+			engine := gin.New()
+			SetRelayRouter(engine)
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodGet, "/codex/models?client_version=0.179.0", nil)
+			request.Header.Set("Authorization", "Bearer codexfasttestkey")
+			engine.ServeHTTP(recorder, request)
+			require.Equal(t, http.StatusOK, recorder.Code)
+
+			var payload struct {
+				Models []struct {
+					Slug                 string   `json:"slug"`
+					AdditionalSpeedTiers []string `json:"additional_speed_tiers"`
+					ServiceTiers         []struct {
+						ID string `json:"id"`
+					} `json:"service_tiers"`
+				} `json:"models"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+			require.Len(t, payload.Models, 1)
+			assert.Equal(t, "gpt-6.3-astra", payload.Models[0].Slug)
+			if tt.wantFast {
+				assert.Equal(t, []string{"fast"}, payload.Models[0].AdditionalSpeedTiers)
+				require.Len(t, payload.Models[0].ServiceTiers, 1)
+				assert.Equal(t, "priority", payload.Models[0].ServiceTiers[0].ID)
+			} else {
+				assert.Empty(t, payload.Models[0].AdditionalSpeedTiers)
+				assert.Empty(t, payload.Models[0].ServiceTiers)
+			}
+		})
+	}
 }
 
 func TestGeminiRelayHandsLongRunningPredictionToPluginRoute(t *testing.T) {
@@ -253,7 +396,7 @@ func setupRelayRouterTestDB(t *testing.T) {
 	require.NoError(t, os.Setenv("SQL_DSN", "local"))
 	require.NoError(t, model.InitDB())
 	model.LOG_DB = model.DB
-	require.NoError(t, model.DB.AutoMigrate(&model.User{}, &model.Token{}, &model.Ability{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.User{}, &model.Token{}, &model.Ability{}, &model.Channel{}))
 
 	t.Cleanup(func() {
 		if sqlDB, err := model.DB.DB(); err == nil {

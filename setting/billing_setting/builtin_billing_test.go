@@ -44,6 +44,8 @@ func TestGPT6AstraBuiltinBilling(t *testing.T) {
 	}{
 		{"standard", 1000, 100, 0, 0, 0, `{}`, 7500},
 		{"client flex cannot discount standard pricing", 1000, 100, 0, 0, 0, `{"service_tier":"flex"}`, 7500},
+		{"fast mode doubles standard pricing", 1000, 100, 0, 0, 0, `{"service_tier":"priority"}`, 15000},
+		{"fast alias doubles standard pricing", 1000, 100, 0, 0, 0, `{"service_tier":"fast"}`, 15000},
 		{"cache at context boundary", 272000, 1000, 200000, 20000, 0, `{}`, 510000},
 		{"whole request above boundary", 272001, 1000, 200000, 20000, 0, `{}`, 1007510},
 		// The prompt caching guide example: 4000 of the 7000 writes are 12h.

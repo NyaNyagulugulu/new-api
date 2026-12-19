@@ -682,6 +682,8 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const reasoningEffortVariant = getReasoningEffortVariant(
     other?.reasoning_effort
   )
+  const serviceTier = other?.service_tier?.trim().toLowerCase()
+  const serviceTierIsFast = serviceTier === 'priority' || serviceTier === 'fast'
 
   return (
     <Dialog
@@ -1182,6 +1184,21 @@ export function DetailsDialog(props: DetailsDialogProps) {
               <StatusBadge
                 label={other.reasoning_effort}
                 variant={reasoningEffortVariant}
+                size='sm'
+                copyable={false}
+              />
+            }
+          />
+        )}
+
+        {/* Service tier */}
+        {serviceTier && (
+          <DetailRow
+            label={t('Service Tier')}
+            value={
+              <StatusBadge
+                label={serviceTierIsFast ? t('Fast') : serviceTier}
+                variant={serviceTierIsFast ? 'orange' : 'grey'}
                 size='sm'
                 copyable={false}
               />

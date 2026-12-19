@@ -103,6 +103,31 @@ func TestChatCompletionsRequestToResponsesRequestPreservesPromptCacheKey(t *test
 	})
 }
 
+func TestChatCompletionsRequestToResponsesRequestPreservesServiceTier(t *testing.T) {
+	tests := []struct {
+		name        string
+		serviceTier json.RawMessage
+		want        string
+	}{
+		{name: "priority", serviceTier: json.RawMessage(`"priority"`), want: "priority"},
+		{name: "fast", serviceTier: json.RawMessage(`"fast"`), want: "fast"},
+		{name: "null is omitted", serviceTier: json.RawMessage(`null`), want: ""},
+		{name: "absent is omitted", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ChatCompletionsRequestToResponsesRequest(context.Background(), &dto.GeneralOpenAIRequest{
+				Model:       "gpt-6.3-astra",
+				Messages:    []dto.Message{{Role: "user", Content: "hello"}},
+				ServiceTier: tt.serviceTier,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.ServiceTier)
+		})
+	}
+}
+
 func TestChatCompletionsRequestToResponsesRequestPreservesQwenThinkingBudget(t *testing.T) {
 	tests := []struct {
 		name   string

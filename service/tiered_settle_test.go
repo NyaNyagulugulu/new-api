@@ -313,6 +313,34 @@ func TestTryTieredSettle_NoRequestInput_FallsBackToDefault(t *testing.T) {
 	}
 }
 
+func TestTryTieredSettleFastServiceTierUsesEffectiveChannelTier(t *testing.T) {
+	exprStr := `tier("base", p * 2) * (param("service_tier") == "priority" || param("service_tier") == "fast" ? 2 : 1)`
+	info := makeRelayInfo(exprStr, 1.0, 0, 0)
+	info.BillingRequestInput = &billingexpr.RequestInput{
+		Body: []byte(`{"service_tier":"priority"}`),
+	}
+	info.ServiceTier = "priority"
+	info.ServiceTierResolved = true
+
+	ok, quota, result := TryTieredSettle(info, billingexpr.TokenParams{P: 1000})
+	require.True(t, ok)
+	require.NotNil(t, result)
+	// Base price: 1000 * $2/M = 1000 quota; Fast doubles it to 2000.
+	assert.Equal(t, 2000, quota)
+	require.Len(t, result.RequestRules, 1)
+	assert.True(t, result.RequestRules[0].Matched)
+	assert.Equal(t, float64(2), result.RequestRules[0].Multiplier)
+
+	// A serving channel that strips service_tier must settle at the base price.
+	info.ServiceTier = ""
+	ok, quota, result = TryTieredSettle(info, billingexpr.TokenParams{P: 1000})
+	require.True(t, ok)
+	require.NotNil(t, result)
+	assert.Equal(t, 1000, quota)
+	require.Len(t, result.RequestRules, 1)
+	assert.False(t, result.RequestRules[0].Matched)
+}
+
 // ---------------------------------------------------------------------------
 // Group ratio tests
 // ---------------------------------------------------------------------------

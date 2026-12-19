@@ -71,6 +71,19 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 	if err := openai.PrepareResponsesVideoRequest(c, info, &request, modelName, a.SetupRequestHeader); err != nil {
 		return nil, err
 	}
+	if request.ServiceTier == "" && info != nil {
+		if tier := strings.ToLower(strings.TrimSpace(info.ServiceTier)); tier != "" && tier != "default" && tier != "auto" {
+			request.ServiceTier = tier
+		}
+	}
+	switch tier := strings.ToLower(strings.TrimSpace(request.ServiceTier)); tier {
+	case "fast", "priority":
+		request.ServiceTier = "priority"
+	case "":
+		request.ServiceTier = ""
+	default:
+		request.ServiceTier = tier
+	}
 
 	if info != nil && info.ChannelSetting.SystemPrompt != "" {
 		systemPrompt := info.ChannelSetting.SystemPrompt
@@ -239,6 +252,21 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Header, info *rel
 		req.Set("Accept", "text/event-stream")
 	} else if req.Get("Accept") == "" {
 		req.Set("Accept", "application/json")
+	}
+	routingModel := strings.TrimSpace(info.UpstreamModelName)
+	if routingModel == "" {
+		routingModel = strings.TrimSpace(info.OriginModelName)
+	}
+	if routingModel != "" {
+		routingHint := "model=" + routingModel
+		switch tier := strings.ToLower(strings.TrimSpace(info.ServiceTier)); tier {
+		case "", "default", "auto":
+		case "fast", "priority":
+			routingHint += ";tier=priority"
+		default:
+			routingHint += ";tier=" + tier
+		}
+		req.Set("x-codex-routing-hint", routingHint)
 	}
 
 	return nil

@@ -36,6 +36,8 @@ const i18nKeys = {
   'Group Ratio': 'Group Ratio',
   'Total Cost': 'Total Cost',
   'Usage parameters': 'Usage parameters',
+  'Service Tier': 'Service Tier',
+  Fast: 'Fast',
 }
 
 function makeLog(other: LogOtherData): UsageLog {
@@ -342,5 +344,11 @@ describe('usage facts billing details', () => {
     expect(screen.queryByText('resolution')).toBeNull()
     expect(screen.queryByText('seconds')).toBeNull()
     expect(screen.getByText('Total Cost')).toBeInTheDocument()
+  })
+
+  test('shows the Fast service tier in log details', () => {
+    queryClients.push(renderDetails({ service_tier: 'priority' }))
+
+    expect(rowValue('Service Tier')).toBe('Fast')
   })
 })

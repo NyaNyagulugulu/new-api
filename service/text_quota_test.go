@@ -974,6 +974,51 @@ func TestPostTextConsumeQuotaBillsOpenAI12hCacheWrites(t *testing.T) {
 	}
 }
 
+func TestPostTextConsumeQuotaBillsFastServiceTierTwiceAndLogsIt(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 64, 64
+	seedUser(t, userID, 1_000_000)
+	seedChannel(t, channelID)
+	gin.SetMode(gin.TestMode)
+
+	exprStr := `tier("base", p * 2) * (param("service_tier") == "priority" || param("service_tier") == "fast" ? 2 : 1)`
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+	info := &relaycommon.RelayInfo{
+		UserId:                userID,
+		OriginModelName:       "gpt-6.3-astra",
+		UsingGroup:            "default",
+		StartTime:             time.Now(),
+		RelayFormat:           types.RelayFormatOpenAIResponses,
+		ChannelMeta:           &relaycommon.ChannelMeta{ChannelId: channelID},
+		ServiceTier:           "priority",
+		ServiceTierResolved:   true,
+		TieredBillingSnapshot: makeSnapshot(exprStr, 1, 0, 0),
+		BillingRequestInput:   &billingexpr.RequestInput{Body: []byte(`{"service_tier":"priority"}`)},
+	}
+
+	PostTextConsumeQuota(ctx, info, &dto.Usage{PromptTokens: 1000, TotalTokens: 1000}, nil)
+
+	log := getLastLog(t)
+	require.NotNil(t, log)
+	assert.Equal(t, 2000, log.Quota)
+
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.Equal(t, "priority", other["service_tier"])
+	rules, ok := other["request_rules"].([]any)
+	require.True(t, ok)
+	require.Len(t, rules, 1)
+	rule, ok := rules[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, true, rule["matched"])
+	assert.Equal(t, float64(2), rule["multiplier"])
+
+	var user model.User
+	require.NoError(t, model.DB.First(&user, userID).Error)
+	assert.Equal(t, 2000, user.UsedQuota)
+}
+
 func TestCalculateTextQuotaSummarySeparatesOpenRouterCacheReadFromPromptBilling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

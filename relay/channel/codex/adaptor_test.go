@@ -92,6 +92,74 @@ func TestSetupRequestHeaderRequestsSSEForResponses(t *testing.T) {
 	assert.Equal(t, "text/event-stream", header.Get("Accept"))
 }
 
+func TestConvertOpenAIResponsesRequestNormalizesServiceTier(t *testing.T) {
+	adaptor := &Adaptor{}
+	tests := []struct {
+		name     string
+		service  string
+		infoTier string
+		want     string
+	}{
+		{name: "fast maps to priority", service: "fast", want: "priority"},
+		{name: "priority is preserved", service: "priority", want: "priority"},
+		{name: "default is preserved", service: "default", want: "default"},
+		{name: "empty stays empty", want: ""},
+		{name: "effective channel tier fills an empty request", infoTier: "priority", want: "priority"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType: constant.ChannelTypeCodex,
+				},
+				ServiceTier: tt.infoTier,
+				RelayMode:   relayconstant.RelayModeResponses,
+			}
+			converted, err := adaptor.ConvertOpenAIResponsesRequest(nil, info, dto.OpenAIResponsesRequest{
+				Model:       "gpt-6.3-astra",
+				Input:       json.RawMessage(`"hello"`),
+				ServiceTier: tt.service,
+			})
+			require.NoError(t, err)
+			request, ok := converted.(dto.OpenAIResponsesRequest)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, request.ServiceTier)
+		})
+	}
+}
+
+func TestSetupRequestHeaderSetsCodexRoutingHint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+
+	adaptor := &Adaptor{}
+	for _, tt := range []struct {
+		name     string
+		tier     string
+		wantHint string
+	}{
+		{name: "fast tier", tier: "priority", wantHint: "model=gpt-6.3-astra;tier=priority"},
+		{name: "no tier", tier: "", wantHint: "model=gpt-6.3-astra"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType:       constant.ChannelTypeCodex,
+					ApiKey:            `{"access_token":"access-token","account_id":"account-id"}`,
+					UpstreamModelName: "gpt-6.3-astra",
+				},
+				ServiceTier: tt.tier,
+				RelayMode:   relayconstant.RelayModeResponses,
+			}
+			header := http.Header{}
+			require.NoError(t, adaptor.SetupRequestHeader(c, &header, info))
+			assert.Equal(t, tt.wantHint, header.Get("x-codex-routing-hint"))
+		})
+	}
+}
+
 func TestConvertOpenAIResponsesRequestUploadsVideoThroughCodexFiles(t *testing.T) {
 	oldMode := gin.Mode()
 	gin.SetMode(gin.TestMode)

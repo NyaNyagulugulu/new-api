@@ -525,6 +525,13 @@ func ChatCompletionsRequestToResponsesRequest(ctx context.Context, req *dto.Gene
 	if req.MaxTokens != nil || req.MaxCompletionTokens != nil {
 		out.MaxOutputTokens = lo.ToPtr(maxOutputTokens)
 	}
+	if len(req.ServiceTier) > 0 {
+		var serviceTier string
+		if err := kitutil.Unmarshal(req.ServiceTier, &serviceTier); err != nil {
+			return nil, fmt.Errorf("unmarshal service_tier: %w", err)
+		}
+		out.ServiceTier = strings.TrimSpace(serviceTier)
+	}
 
 	reasoningIntent, diagnostics, err := reasoning.FromOpenAIChat(req)
 	if err != nil {

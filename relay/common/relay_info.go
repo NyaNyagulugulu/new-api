@@ -118,6 +118,12 @@ type RelayInfo struct {
 	IsFirstRequest     bool
 	AudioUsage         bool
 	ReasoningEffort    string
+	// ServiceTier is the effective service tier for the selected channel. It is
+	// cleared when the channel filters service_tier or pass-through is disabled.
+	ServiceTier string
+	// ServiceTierResolved distinguishes a channel-filtered tier from requests
+	// built without channel resolution (such as internal tests).
+	ServiceTierResolved bool
 	// ReasoningConversion is the suffix-derived reasoning intent attached
 	// after model mapping. Converters read it via ReasoningState().
 	ReasoningConversion *dto.ReasoningConversionState
@@ -367,6 +373,15 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 		info.ReasoningEffort = reasoningEffortFromRequest(info.Request)
 		info.ReasoningConversion = nil
 	}
+	serviceTierPassThrough := model_setting.GetGlobalSettings().PassThroughRequestEnabled ||
+		channelMeta.ChannelSetting.PassThroughBodyEnabled ||
+		channelMeta.ChannelOtherSettings.AllowServiceTier
+	if serviceTierPassThrough {
+		info.ServiceTier = normalizeServiceTierForChannel(serviceTierFromRequest(info.Request), channelMeta.ChannelType)
+	} else {
+		info.ServiceTier = ""
+	}
+	info.ServiceTierResolved = true
 
 	// reset some fields based on channel meta
 	// 重置某些字段，例如模型名称等
@@ -603,6 +618,43 @@ func reasoningEffortFromRequest(request dto.Request) string {
 		}
 	}
 	return strings.TrimSpace(effort)
+}
+
+func serviceTierFromRequest(request dto.Request) string {
+	var tier string
+	switch req := request.(type) {
+	case *dto.GeneralOpenAIRequest:
+		if req != nil && len(req.ServiceTier) > 0 {
+			_ = common.Unmarshal(req.ServiceTier, &tier)
+		}
+	case *dto.OpenAIResponsesRequest:
+		if req != nil {
+			tier = req.ServiceTier
+		}
+	case *dto.OpenAIResponsesCompactionRequest:
+		if req != nil {
+			tier = req.ServiceTier
+		}
+	case *dto.ClaudeRequest:
+		if req != nil {
+			tier = req.ServiceTier
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(tier))
+}
+
+func normalizeServiceTierForChannel(tier string, channelType int) string {
+	tier = strings.ToLower(strings.TrimSpace(tier))
+	if tier == "" {
+		return ""
+	}
+	if channelType == constant.ChannelTypeCodex || channelType == constant.ChannelTypeAccountPool {
+		switch tier {
+		case "fast", "priority":
+			return "priority"
+		}
+	}
+	return tier
 }
 
 func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {

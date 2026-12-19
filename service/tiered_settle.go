@@ -2,7 +2,9 @@ package service
 
 import (
 	"net/http"
+	"strings"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -256,6 +258,9 @@ func TryTieredSettle(relayInfo *relaycommon.RelayInfo, params billingexpr.TokenP
 	} else if snap.EstimatedImageCount != nil {
 		requestInput.ImageCount = snap.EstimatedImageCount
 	}
+	if relayInfo.ServiceTierResolved && strings.Contains(snap.ExprString, "service_tier") {
+		requestInput = alignTieredBillingServiceTier(requestInput, relayInfo.ServiceTier)
+	}
 
 	tr, err := billingexpr.ComputeTieredQuotaWithRequest(snap, params, requestInput)
 	if err != nil {
@@ -272,6 +277,39 @@ func TryTieredSettle(relayInfo *relaycommon.RelayInfo, params billingexpr.TokenP
 	noteQuotaClamp(relayInfo, tr.Clamp)
 
 	return true, tr.ActualQuotaAfterGroup, &tr
+}
+
+// alignTieredBillingServiceTier makes settlement read the tier the selected
+// channel actually forwarded. A channel without service_tier passthrough must
+// not bill Fast pricing after stripping the field from the upstream request.
+func alignTieredBillingServiceTier(input billingexpr.RequestInput, serviceTier string) billingexpr.RequestInput {
+	if len(input.Body) == 0 || !ojson.ValidBytes(input.Body) {
+		return input
+	}
+	serviceTier = strings.ToLower(strings.TrimSpace(serviceTier))
+	existing := ojson.GetBytesNoCopy(input.Body, "service_tier")
+	if serviceTier == "" {
+		if !existing.Exists() {
+			return input
+		}
+		doc := ojson.NewDoc(input.Body)
+		if err := relaycommon.DeleteJSONMember(doc, "service_tier"); err != nil {
+			common.SysError(common.LogText("failed to remove effective service_tier from billing input: %s", err.Error()))
+			return input
+		}
+		input.Body = append([]byte(nil), doc.Bytes()...)
+		return input
+	}
+	if existing.Type == ojson.String && strings.EqualFold(strings.TrimSpace(existing.String()), serviceTier) {
+		return input
+	}
+	doc := ojson.NewDoc(input.Body)
+	if err := relaycommon.SetJSONMember(doc, "", "service_tier", serviceTier); err != nil {
+		common.SysError(common.LogText("failed to set effective service_tier in billing input: %s", err.Error()))
+		return input
+	}
+	input.Body = append([]byte(nil), doc.Bytes()...)
+	return input
 }
 
 // A failed evaluation retains the reservation and its estimated billing unit.

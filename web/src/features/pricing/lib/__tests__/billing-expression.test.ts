@@ -650,3 +650,43 @@ describe('visual billing document', () => {
     ).toBeNull()
   })
 })
+
+test('applies a double multiplier for the Codex Fast service tier and keeps the rule in logs', () => {
+  const expr =
+    '(((len <= 272000)) ? (tier("base", p * 1.56 + c * 7.8)) : (tier("272k", p * 3.2 + c * 11))) * (param("service_tier") == "priority" || param("service_tier") == "fast" ? 2 : 1)'
+  const standard = evaluateBillingExpression(expr, {
+    tokens: { p: 1000, c: 0, len: 1000 },
+    request: { body: {} },
+  })
+  expect(standard).toMatchObject({
+    status: 'success',
+    cost: 1560,
+    matchedTier: 'base',
+  })
+  if (standard.status !== 'success') return
+  expect(standard.requestRules).toHaveLength(1)
+  expect(standard.requestRules[0]).toMatchObject({
+    multiplier: 2,
+    matched: false,
+  })
+
+  for (const tier of ['priority', 'fast']) {
+    const fast = evaluateBillingExpression(expr, {
+      tokens: { p: 1000, c: 0, len: 1000 },
+      request: { body: { service_tier: tier } },
+    })
+    expect(fast).toMatchObject({
+      status: 'success',
+      cost: 3120,
+      matchedTier: 'base',
+    })
+    if (fast.status !== 'success') continue
+    expect(fast.requestRules[0]).toMatchObject({ multiplier: 2, matched: true })
+  }
+
+  const split = splitBillingExprAndRequestRules(expr)
+  expect(split.billingExpr).toContain('tier("base"')
+  expect(split.requestRuleExpr).toBe(
+    '(param("service_tier") == "priority" || param("service_tier") == "fast" ? 2 : 1)'
+  )
+})

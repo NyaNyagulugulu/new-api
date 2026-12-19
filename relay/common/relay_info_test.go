@@ -230,6 +230,70 @@ func TestInitChannelMetaRestoresRequestReasoningEffortForRetry(t *testing.T) {
 	assert.Equal(t, "max", info.ReasoningEffort)
 }
 
+func TestInitChannelMetaResolvesEffectiveServiceTier(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name           string
+		channelType    int
+		relayFormat    types.RelayFormat
+		request        dto.Request
+		channelSetting dto.ChannelSettings
+		otherSettings  dto.ChannelOtherSettings
+		want           string
+	}{
+		{
+			name:          "codex fast normalizes to priority with service tier passthrough",
+			channelType:   constant.ChannelTypeAccountPool,
+			relayFormat:   types.RelayFormatOpenAIResponses,
+			request:       &dto.OpenAIResponsesRequest{Model: "gpt-6.3-astra", ServiceTier: "fast"},
+			otherSettings: dto.ChannelOtherSettings{AllowServiceTier: true},
+			want:          "priority",
+		},
+		{
+			name:          "service tier is cleared without passthrough",
+			channelType:   constant.ChannelTypeAccountPool,
+			relayFormat:   types.RelayFormatOpenAIResponses,
+			request:       &dto.OpenAIResponsesRequest{Model: "gpt-6.3-astra", ServiceTier: "priority"},
+			otherSettings: dto.ChannelOtherSettings{},
+			want:          "",
+		},
+		{
+			name:          "chat completions service tier is preserved",
+			channelType:   constant.ChannelTypeOpenAI,
+			relayFormat:   types.RelayFormatOpenAI,
+			request:       &dto.GeneralOpenAIRequest{Model: "gpt-6.3-astra", ServiceTier: json.RawMessage(`"priority"`)},
+			otherSettings: dto.ChannelOtherSettings{AllowServiceTier: true},
+			want:          "priority",
+		},
+		{
+			name:           "channel body passthrough allows service tier",
+			channelType:    constant.ChannelTypeCodex,
+			relayFormat:    types.RelayFormatOpenAIResponses,
+			request:        &dto.OpenAIResponsesRequest{Model: "gpt-6.3-astra", ServiceTier: "priority"},
+			channelSetting: dto.ChannelSettings{PassThroughBodyEnabled: true},
+			want:           "priority",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+			ctx.Set("original_model", "gpt-6.3-astra")
+			common.SetContextKey(ctx, constant.ContextKeyChannelType, tt.channelType)
+			common.SetContextKey(ctx, constant.ContextKeyChannelSetting, tt.channelSetting)
+			common.SetContextKey(ctx, constant.ContextKeyChannelOtherSetting, tt.otherSettings)
+
+			info, err := GenRelayInfo(ctx, tt.relayFormat, tt.request, nil)
+			require.NoError(t, err)
+
+			info.InitChannelMeta(ctx)
+
+			assert.Equal(t, tt.want, info.ServiceTier)
+		})
+	}
+}
+
 func TestInitChannelMetaAppliesAdvancedCustomRoutePassThrough(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	advancedCustom := &dto.AdvancedCustomConfig{

@@ -4,10 +4,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,6 +26,8 @@ type codexCatalogModel struct {
 	Description                 string                 `json:"description"`
 	DefaultReasoningLevel       *string                `json:"default_reasoning_level,omitempty"`
 	SupportedReasoningLevels    []codexReasoningPreset `json:"supported_reasoning_levels"`
+	AdditionalSpeedTiers        []string               `json:"additional_speed_tiers"`
+	ServiceTiers                []codexServiceTier     `json:"service_tiers"`
 	ShellType                   string                 `json:"shell_type"`
 	Visibility                  string                 `json:"visibility"`
 	SupportedInAPI              bool                   `json:"supported_in_api"`
@@ -44,13 +49,52 @@ type codexReasoningPreset struct {
 	Description string `json:"description"`
 }
 
+type codexServiceTier struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
 type codexTruncationPolicy struct {
 	Mode  string `json:"mode"`
 	Limit int    `json:"limit"`
 }
 
+// Models whose upstream Codex catalog advertises the priority ("fast") speed
+// tier. Fast is only exposed when the preferred channel for the user's group is
+// a Codex-native channel that allows service_tier passthrough.
+var codexFastCapableModels = map[string]struct{}{
+	"gpt-6.3-astra":     {},
+	"gpt-6.2-astra":     {},
+	"gpt-6.2-sol":       {},
+	"gpt-6.1-terra":     {},
+	"gpt-6.1-sol":       {},
+	"gpt-6-astra":       {},
+	"gpt-6-sol":         {},
+	"gpt-6-luna":        {},
+	"gpt-5.6-sol":       {},
+	"gpt-5.6-terra":     {},
+	"gpt-5.6-luna":      {},
+	"gpt-reserve":       {},
+	"codex-auto-review": {},
+}
+
+var codexDefaultReasoningLevels = []codexReasoningPreset{
+	{Effort: "low", Description: "Fast responses with lighter reasoning"},
+	{Effort: "medium", Description: "Balanced speed and reasoning depth"},
+	{Effort: "high", Description: "Greater reasoning depth for complex tasks"},
+}
+
+var codexGPT63ReasoningLevels = []codexReasoningPreset{
+	{Effort: "low", Description: "Fast responses with lighter reasoning"},
+	{Effort: "medium", Description: "Balanced speed and reasoning depth"},
+	{Effort: "high", Description: "Greater reasoning depth for complex tasks"},
+	{Effort: "xhigh", Description: "Extra high reasoning depth for complex problems"},
+	{Effort: "max", Description: "Maximum reasoning depth for the hardest problems"},
+}
+
 func CodexListModels(c *gin.Context) {
-	modelNames, _, err := getListedModelNames(c)
+	modelNames, ownerGroups, err := getListedModelNames(c)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{
@@ -61,29 +105,93 @@ func CodexListModels(c *gin.Context) {
 		return
 	}
 
-	models := make([]codexCatalogModel, 0, len(modelNames))
-	for i, modelName := range modelNames {
-		if !isCodexCatalogModel(modelName) {
-			continue
+	catalogNames := make([]string, 0, len(modelNames))
+	for _, modelName := range modelNames {
+		if isCodexCatalogModel(modelName) {
+			catalogNames = append(catalogNames, modelName)
 		}
-		models = append(models, buildCodexCatalogModel(modelName, i))
+	}
+
+	routes, err := model.GetPreferredModelChannels(catalogNames, ownerGroups)
+	if err != nil {
+		common.SysError(common.LogText("failed to resolve Codex model channels: %s", err.Error()))
+		routes = map[string]model.PreferredModelChannel{}
+	}
+
+	models := make([]codexCatalogModel, 0, len(catalogNames))
+	for i, modelName := range catalogNames {
+		models = append(models, buildCodexCatalogModel(modelName, i, codexCatalogSupportsFast(modelName, routes[modelName])))
 	}
 
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, codexCatalogResponse{Models: models})
 }
 
-func buildCodexCatalogModel(modelName string, priority int) codexCatalogModel {
-	reasoningLevels := []codexReasoningPreset{}
-	var defaultReasoning *string
-	if codexModelSupportsReasoning(modelName) {
-		reasoningLevels = []codexReasoningPreset{
-			{Effort: "low", Description: "Fast responses with lighter reasoning"},
-			{Effort: "medium", Description: "Balanced speed and reasoning depth"},
-			{Effort: "high", Description: "Greater reasoning depth for complex tasks"},
+func codexCatalogSupportsFast(modelName string, route model.PreferredModelChannel) bool {
+	if _, ok := codexFastCapableModels[codexModelCapabilityBase(modelName)]; !ok {
+		return false
+	}
+	if route.ChannelType != constant.ChannelTypeCodex && route.ChannelType != constant.ChannelTypeAccountPool {
+		return false
+	}
+	if model_setting.GetGlobalSettings().PassThroughRequestEnabled {
+		return true
+	}
+	if route.OtherSettings != "" {
+		var settings dto.ChannelOtherSettings
+		if common.UnmarshalJsonStr(route.OtherSettings, &settings) == nil && settings.AllowServiceTier {
+			return true
 		}
-		defaultReasoning = new(string)
-		*defaultReasoning = "medium"
+	}
+	if route.Setting != "" {
+		var settings dto.ChannelSettings
+		if common.UnmarshalJsonStr(route.Setting, &settings) == nil && settings.PassThroughBodyEnabled {
+			return true
+		}
+	}
+	return false
+}
+
+func codexModelCapabilityBase(modelName string) string {
+	name := strings.ToLower(strings.TrimSpace(modelName))
+	if _, ok := codexFastCapableModels[name]; ok {
+		return name
+	}
+	for base := range codexFastCapableModels {
+		snapshot, ok := strings.CutPrefix(name, base+"-")
+		if !ok {
+			continue
+		}
+		if _, err := time.Parse(time.DateOnly, snapshot); err == nil {
+			return base
+		}
+	}
+	return name
+}
+
+func codexReasoningLevels(modelName string) ([]codexReasoningPreset, *string) {
+	if !codexModelSupportsReasoning(modelName) {
+		return []codexReasoningPreset{}, nil
+	}
+	levels := codexDefaultReasoningLevels
+	if codexModelCapabilityBase(modelName) == "gpt-6.3-astra" {
+		levels = codexGPT63ReasoningLevels
+	}
+	defaultReasoning := "medium"
+	return slices.Clone(levels), &defaultReasoning
+}
+
+func buildCodexCatalogModel(modelName string, priority int, supportsFast bool) codexCatalogModel {
+	reasoningLevels, defaultReasoning := codexReasoningLevels(modelName)
+	additionalSpeedTiers := []string{}
+	serviceTiers := []codexServiceTier{}
+	if supportsFast {
+		additionalSpeedTiers = []string{"fast"}
+		serviceTiers = []codexServiceTier{{
+			ID:          "priority",
+			Name:        "Fast",
+			Description: "Faster inference",
+		}}
 	}
 
 	applyPatchToolType := "freeform"
@@ -93,6 +201,8 @@ func buildCodexCatalogModel(modelName string, priority int) codexCatalogModel {
 		Description:                 "Available through NekoAI",
 		DefaultReasoningLevel:       defaultReasoning,
 		SupportedReasoningLevels:    reasoningLevels,
+		AdditionalSpeedTiers:        additionalSpeedTiers,
+		ServiceTiers:                serviceTiers,
 		ShellType:                   "shell_command",
 		Visibility:                  "list",
 		SupportedInAPI:              true,

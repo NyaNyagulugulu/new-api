@@ -444,21 +444,34 @@ func normalizeLookupValues(values []string) []string {
 	return normalized
 }
 
-func GetPreferredModelOwnerChannelTypes(modelNames []string, groups []string) (map[string]int, error) {
-	result := make(map[string]int)
+// PreferredModelChannel identifies the highest-priority enabled channel route
+// for a model within the requested groups.
+type PreferredModelChannel struct {
+	Model         string
+	ChannelId     int
+	ChannelType   int
+	Setting       string
+	OtherSettings string
+}
+
+func GetPreferredModelChannels(modelNames []string, groups []string) (map[string]PreferredModelChannel, error) {
+	result := make(map[string]PreferredModelChannel)
 	modelNames = normalizeLookupValues(modelNames)
 	if len(modelNames) == 0 {
 		return result, nil
 	}
 
 	type row struct {
-		Model       string
-		ChannelType int
+		Model         string
+		ChannelId     int
+		ChannelType   int
+		Setting       string
+		OtherSettings string
 	}
 	var rows []row
 
 	query := DB.Table("abilities").
-		Select("abilities.model as model, channels.type as channel_type").
+		Select("abilities.model as model, channels.id as channel_id, channels.type as channel_type, COALESCE(channels.setting, '') as setting, COALESCE(channels.settings, '') as other_settings").
 		Joins("JOIN channels ON abilities.channel_id = channels.id").
 		Where("abilities.model IN ? AND abilities.enabled = ? AND channels.status = ?", modelNames, true, common.ChannelStatusEnabled).
 		Order("COALESCE(abilities.priority, 0) DESC").
@@ -478,7 +491,25 @@ func GetPreferredModelOwnerChannelTypes(modelNames []string, groups []string) (m
 		if _, ok := result[r.Model]; ok {
 			continue
 		}
-		result[r.Model] = r.ChannelType
+		result[r.Model] = PreferredModelChannel{
+			Model:         r.Model,
+			ChannelId:     r.ChannelId,
+			ChannelType:   r.ChannelType,
+			Setting:       r.Setting,
+			OtherSettings: r.OtherSettings,
+		}
+	}
+	return result, nil
+}
+
+func GetPreferredModelOwnerChannelTypes(modelNames []string, groups []string) (map[string]int, error) {
+	channels, err := GetPreferredModelChannels(modelNames, groups)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]int, len(channels))
+	for modelName, channel := range channels {
+		result[modelName] = channel.ChannelType
 	}
 	return result, nil
 }
