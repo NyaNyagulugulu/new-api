@@ -403,12 +403,13 @@ func insertCodexPoolAccount(key *codex.OAuthKey, name string) (*model.CodexAccou
 	if err != nil {
 		return nil, err
 	}
+	// Models are discovered from the upstream account instead of being fixed
+	// at creation time, so new Codex releases are routable immediately.
 	account := model.CodexAccount{
 		Name:      codexPoolAccountName(key, name),
 		Email:     strings.TrimSpace(key.Email),
 		Key:       string(encoded),
 		BaseURL:   constant.GetChannelBaseURL(constant.ChannelTypeCodex),
-		Models:    "gpt-5*",
 		Group:     "default",
 		PoolGroup: "default",
 		Status:    common.ChannelStatusEnabled,
@@ -417,6 +418,18 @@ func insertCodexPoolAccount(key *codex.OAuthKey, name string) (*model.CodexAccou
 		return nil, err
 	}
 	return &account, nil
+}
+
+func syncCodexPoolAccountModels(account *model.CodexAccount) error {
+	models, err := service.FetchCodexAccountModels(account)
+	if err != nil {
+		return err
+	}
+	if len(models) == 0 {
+		return fmt.Errorf("Codex upstream returned no models")
+	}
+	account.Models = strings.Join(models, ",")
+	return model.UpdateCodexAccount(account.Id, map[string]any{"models": account.Models})
 }
 
 func CreateCodexAccount(c *gin.Context) {
@@ -438,7 +451,10 @@ func CreateCodexAccount(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"id": account.Id})
+	if err := syncCodexPoolAccountModels(account); err != nil {
+		common.SysError(common.LogText("failed to fetch models for Codex account #%d: %v", account.Id, err))
+	}
+	common.ApiSuccess(c, gin.H{"id": account.Id, "models": account.Models})
 }
 
 func LoginCodexAccount(c *gin.Context) {
@@ -486,7 +502,10 @@ func LoginCodexAccount(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"id": account.Id, "email": oauthKey.Email, "name": account.Name})
+	if err := syncCodexPoolAccountModels(account); err != nil {
+		common.SysError(common.LogText("failed to fetch models for Codex account #%d: %v", account.Id, err))
+	}
+	common.ApiSuccess(c, gin.H{"id": account.Id, "email": oauthKey.Email, "name": account.Name, "models": account.Models})
 }
 
 func writeCodexLoginError(c *gin.Context, err error) {
@@ -541,6 +560,7 @@ func UpdateCodexAccount(c *gin.Context) {
 		updates["status"] = *req.Status
 		if *req.Status == common.ChannelStatusEnabled {
 			updates["disabled_reason"] = ""
+			service.ClearPoolAccountCooldown(account.Id)
 		}
 	}
 	if req.PoolGroup != nil && strings.TrimSpace(*req.PoolGroup) != "" {
@@ -596,16 +616,23 @@ func RefreshCodexAccount(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	key, _, err := service.RefreshCodexAccountCredential(c.Request.Context(), account.Id)
+	key, refreshedAccount, err := service.RefreshCodexAccountCredential(c.Request.Context(), account.Id)
 	if err != nil {
 		common.ApiErrorT(c, "Refresh failed")
 		return
+	}
+	service.ClearPoolAccountCooldown(account.Id)
+	if refreshedAccount != nil {
+		account = refreshedAccount
+	}
+	if err := syncCodexPoolAccountModels(account); err != nil {
+		common.SysError(common.LogText("failed to fetch models for Codex account #%d: %v", account.Id, err))
 	}
 	email := strings.TrimSpace(key.Email)
 	if email == "" {
 		email = strings.TrimSpace(account.Email)
 	}
-	common.ApiSuccess(c, gin.H{"email": email, "expired": key.Expired})
+	common.ApiSuccess(c, gin.H{"email": email, "expired": key.Expired, "models": account.Models})
 }
 
 func GetCodexPoolProxy(c *gin.Context) {

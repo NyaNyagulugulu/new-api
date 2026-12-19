@@ -2,6 +2,7 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
@@ -105,6 +106,55 @@ func TestSelectPoolAccountSkipsTriedAccounts(t *testing.T) {
 	require.Equal(t, accounts[2].Id, account.Id)
 
 	_, _, err = SelectPoolAccount(pool, "gpt-5.4", []int{accounts[0].Id, accounts[1].Id, accounts[2].Id})
+	require.ErrorContains(t, err, "have been tried")
+}
+
+func TestSelectPoolAccountTreatsEmptyModelsAsUnrestricted(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.CodexAccount{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+
+	account := model.CodexAccount{Name: "discovered-later", Key: "secret", Models: "", Status: 1, Priority: 1}
+	require.NoError(t, db.Create(&account).Error)
+	setting := `{"pool_group":"default"}`
+	pool := &model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}
+
+	selected, _, err := SelectPoolAccount(pool, "gpt-6.3-astra", nil)
+	require.NoError(t, err)
+	require.Equal(t, account.Id, selected.Id)
+}
+
+func TestSelectPoolAccountSkipsCoolingAccounts(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.CodexAccount{}))
+	old := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = old })
+
+	accounts := []model.CodexAccount{
+		{Name: "limited", Key: "secret-1", Models: "gpt-6.3-astra", Status: 1, Priority: 10},
+		{Name: "healthy", Key: "secret-2", Models: "gpt-6.3-astra", Status: 1, Priority: 5},
+	}
+	require.NoError(t, db.Create(&accounts).Error)
+	t.Cleanup(func() {
+		for i := range accounts {
+			ClearPoolAccountCooldown(accounts[i].Id)
+		}
+	})
+	MarkPoolAccountCooldown(accounts[0].Id, time.Hour)
+	setting := `{"pool_group":"default"}`
+	pool := &model.Channel{Type: constant.ChannelTypeAccountPool, Setting: &setting}
+
+	selected, _, err := SelectPoolAccount(pool, "gpt-6.3-astra", nil)
+	require.NoError(t, err)
+	require.Equal(t, accounts[1].Id, selected.Id)
+
+	MarkPoolAccountCooldown(accounts[1].Id, time.Hour)
+	_, _, err = SelectPoolAccount(pool, "gpt-6.3-astra", nil)
 	require.ErrorContains(t, err, "have been tried")
 }
 

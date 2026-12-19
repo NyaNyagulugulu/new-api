@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -15,6 +17,51 @@ import (
 
 const CodexPoolProxyOption = "codex_pool_proxy"
 const ginKeyPoolAccountTried = "pool_account_tried"
+
+const (
+	defaultPoolAccountCooldown = time.Minute
+	maxPoolAccountCooldown     = 24 * time.Hour
+)
+
+var (
+	poolAccountCooldownMu sync.RWMutex
+	poolAccountCooldown   = map[int]time.Time{}
+)
+
+// MarkPoolAccountCooldown keeps a rate-limited credential out of selection
+// until its reset hint expires. A missing hint uses a short default cooldown.
+func MarkPoolAccountCooldown(accountID int, retryAfter time.Duration) {
+	if accountID <= 0 {
+		return
+	}
+	if retryAfter <= 0 {
+		retryAfter = defaultPoolAccountCooldown
+	}
+	retryAfter = min(retryAfter, maxPoolAccountCooldown)
+	until := time.Now().Add(retryAfter)
+
+	poolAccountCooldownMu.Lock()
+	if current, ok := poolAccountCooldown[accountID]; !ok || until.After(current) {
+		poolAccountCooldown[accountID] = until
+	}
+	poolAccountCooldownMu.Unlock()
+}
+
+func ClearPoolAccountCooldown(accountID int) {
+	if accountID <= 0 {
+		return
+	}
+	poolAccountCooldownMu.Lock()
+	delete(poolAccountCooldown, accountID)
+	poolAccountCooldownMu.Unlock()
+}
+
+func poolAccountCoolingDown(accountID int, now time.Time) bool {
+	poolAccountCooldownMu.RLock()
+	until, ok := poolAccountCooldown[accountID]
+	poolAccountCooldownMu.RUnlock()
+	return ok && until.After(now)
+}
 
 func codexPoolProxyOption() string {
 	if model.DB == nil {
@@ -62,21 +109,25 @@ func SelectPoolAccount(channel *model.Channel, modelName string, excludedAccount
 	if err := model.DB.Where("status = ?", common.ChannelStatusEnabled).Find(&accounts).Error; err != nil {
 		return nil, dto.ChannelSettings{}, err
 	}
+	now := time.Now()
 	matched := accounts[:0]
 	hasModelMatch := false
 	for i := range accounts {
-		modelMatched := false
-		for _, pattern := range accounts[i].GetModels() {
-			if poolModelMatches(pattern, mapped) {
-				modelMatched = true
-				break
+		patterns := accounts[i].GetModels()
+		modelMatched := len(patterns) == 0
+		if !modelMatched {
+			for _, pattern := range patterns {
+				if poolModelMatches(pattern, mapped) {
+					modelMatched = true
+					break
+				}
 			}
 		}
 		if !modelMatched {
 			continue
 		}
 		hasModelMatch = true
-		if slices.Contains(excludedAccountIDs, accounts[i].Id) {
+		if slices.Contains(excludedAccountIDs, accounts[i].Id) || poolAccountCoolingDown(accounts[i].Id, now) {
 			continue
 		}
 		matched = append(matched, accounts[i])

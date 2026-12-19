@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	taskdto "github.com/QuantumNous/new-api/dto"
@@ -86,15 +87,22 @@ func ClaudeErrorWrapperLocal(err error, code string, statusCode int) *dto.Claude
 
 func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFail bool) (newApiErr *types.NewAPIError) {
 	newApiErr = types.InitOpenAIError(types.ErrorCodeBadResponseStatusCode, resp.StatusCode)
+	var retryAfter time.Duration
 	defer func() {
 		if newApiErr != nil {
 			types.ErrOptionWithUpstreamFailure()(newApiErr)
+			if retryAfter > 0 {
+				newApiErr.RetryAfter = retryAfter
+			}
 		}
 	}()
 
 	responseBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		retryAfter = parseUpstreamRateLimitRetryAfter(resp, responseBody)
 	}
 	CloseResponseBodyGracefully(resp)
 	var errResponse dto.GeneralErrorResponse
@@ -134,6 +142,62 @@ func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFai
 		newApiErr.Err = buildErrWithBody(newApiErr.Error())
 	}
 	return
+}
+
+// parseUpstreamRateLimitRetryAfter extracts a retry delay from common
+// rate-limit responses. Codex reports resets_in_seconds inside error, while
+// other providers use a Retry-After header or a reset timestamp.
+func parseUpstreamRateLimitRetryAfter(resp *http.Response, body []byte) time.Duration {
+	if resp != nil {
+		raw := strings.TrimSpace(resp.Header.Get("Retry-After"))
+		if raw != "" {
+			if seconds, err := strconv.Atoi(raw); err == nil && seconds > 0 {
+				return time.Duration(seconds) * time.Second
+			}
+			if at, err := http.ParseTime(raw); err == nil {
+				if delay := time.Until(at); delay > 0 {
+					return delay
+				}
+			}
+		}
+	}
+
+	var payload struct {
+		Error struct {
+			ResetsInSeconds   int64 `json:"resets_in_seconds"`
+			ResetAfterSeconds int64 `json:"reset_after_seconds"`
+			ResetsAt          int64 `json:"resets_at"`
+		} `json:"error"`
+		RateLimit struct {
+			PrimaryWindow struct {
+				ResetAfterSeconds int64 `json:"reset_after_seconds"`
+				ResetAt           int64 `json:"reset_at"`
+			} `json:"primary_window"`
+		} `json:"rate_limit"`
+	}
+	if common.Unmarshal(body, &payload) != nil {
+		return 0
+	}
+	seconds := payload.Error.ResetsInSeconds
+	if seconds <= 0 {
+		seconds = payload.Error.ResetAfterSeconds
+	}
+	if seconds <= 0 {
+		seconds = payload.RateLimit.PrimaryWindow.ResetAfterSeconds
+	}
+	if seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	resetAt := payload.Error.ResetsAt
+	if resetAt <= 0 {
+		resetAt = payload.RateLimit.PrimaryWindow.ResetAt
+	}
+	if resetAt > 0 {
+		if delay := time.Until(time.Unix(resetAt, 0)); delay > 0 {
+			return delay
+		}
+	}
+	return 0
 }
 
 // UpstreamBodyLogLimit bounds how much of an upstream error body is written to

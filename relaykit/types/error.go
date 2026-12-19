@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 )
@@ -103,6 +104,9 @@ type NewAPIError struct {
 	upstream       bool
 	StatusCode     int
 	Metadata       json.RawMessage
+	// RetryAfter carries an upstream rate-limit reset hint when the provider
+	// supplies one. Callers use it for local cooldown decisions.
+	RetryAfter time.Duration
 }
 
 // Unwrap enables errors.Is / errors.As to work with NewAPIError by exposing the underlying error.

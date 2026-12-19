@@ -305,6 +305,7 @@ func TestInsertCodexPoolAccountUsesDedicatedTable(t *testing.T) {
 	require.Equal(t, "user@example.com", account.Name)
 	require.Equal(t, "user@example.com", account.Email)
 	require.Equal(t, "https://chatgpt.com", account.GetBaseURL())
+	require.Empty(t, account.Models)
 
 	var codexCount, channelCount, abilityCount int64
 	require.NoError(t, db.Model(&model.CodexAccount{}).Count(&codexCount).Error)

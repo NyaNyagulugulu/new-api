@@ -255,6 +255,8 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 					}
 					return current, selectGroup, nil
 				}
+				retryIndex := channelRetryIndex(param.Ctx, max(param.GetRetry()-affinityRetryOffset, 0))
+				setChannelRetryIndex(param.Ctx, retryIndex+1)
 			}
 		}
 	}

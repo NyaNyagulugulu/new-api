@@ -116,6 +116,7 @@ func RefreshCodexAccountCredential(ctx context.Context, accountID int) (*CodexOA
 	if err := model.UpdateCodexAccountKey(account.Id, string(encoded)); err != nil {
 		return nil, nil, err
 	}
+	account.Key = string(encoded)
 	return oauthKey, account, nil
 }
 
