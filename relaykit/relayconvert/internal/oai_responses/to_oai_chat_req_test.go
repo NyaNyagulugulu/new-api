@@ -123,6 +123,29 @@ func TestResponsesRequestToChatCompletionsRequestMultimodalInput(t *testing.T) {
 	assert.Equal(t, "https://example.test/v.mp4", parts[4].GetVideoUrl().Url)
 }
 
+func TestResponsesRequestToChatCompletionsRequestAudioURL(t *testing.T) {
+	got, err := ResponsesRequestToChatCompletionsRequest(context.Background(), &dto.OpenAIResponsesRequest{
+		Model: "gpt-test",
+		Input: mustRawMessage(t, []map[string]any{
+			{
+				"role": "user",
+				"content": []map[string]any{
+					{"type": "input_audio", "audio_url": "data:audio/mpeg;base64,YXVkaW8="},
+				},
+			},
+		}),
+	})
+	require.NoError(t, err)
+
+	require.Len(t, got.Messages, 1)
+	parts := got.Messages[0].ParseContent()
+	require.Len(t, parts, 1)
+	assert.Equal(t, dto.ContentTypeInputAudio, parts[0].Type)
+	require.NotNil(t, parts[0].GetInputAudio())
+	assert.Equal(t, "YXVkaW8=", parts[0].GetInputAudio().Data)
+	assert.Equal(t, "mp3", parts[0].GetInputAudio().Format)
+}
+
 func TestResponsesRequestToChatCompletionsRequestAssistantTextAndFunctionCallCoexist(t *testing.T) {
 	got, err := ResponsesRequestToChatCompletionsRequest(context.Background(), &dto.OpenAIResponsesRequest{
 		Model: "gpt-test",

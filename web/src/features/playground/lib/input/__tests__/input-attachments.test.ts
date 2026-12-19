@@ -35,6 +35,7 @@ import {
 
 const imageDataUrl = 'data:image/png;base64,aGVsbG8='
 const fileDataUrl = 'data:application/pdf;base64,aGVsbG8='
+const audioDataUrl = 'data:audio/mpeg;base64,YXVkaW8='
 
 test('images and files are preserved as Chat Completions content parts', async () => {
   const attachments = await createMessageAttachments([
@@ -94,6 +95,91 @@ test('attachment-only messages can be submitted and sent', () => {
       text: '',
     }).canSubmit
   ).toBe(true)
+})
+
+test('MP3 attachments are sent as Chat Completions input_audio parts', async () => {
+  const attachments = await createMessageAttachments([
+    {
+      type: 'file',
+      url: audioDataUrl,
+      mediaType: 'audio/mpeg',
+      filename: 'clip.mp3',
+    },
+  ])
+  const message = createUserMessage('Transcribe this', Date.now(), attachments)
+
+  expect(formatMessageForAPI(message)).toEqual({
+    role: 'user',
+    content: [
+      { type: 'text', text: 'Transcribe this' },
+      {
+        type: 'input_audio',
+        input_audio: {
+          data: 'YXVkaW8=',
+          format: 'mp3',
+        },
+      },
+    ],
+  })
+})
+
+test('audio extensions repair generic or ambiguous MIME types', async () => {
+  const cases = [
+    {
+      url: 'data:application/octet-stream;base64,YXVkaW8=',
+      mediaType: 'application/octet-stream',
+      filename: 'clip.m4a',
+      wantMediaType: 'audio/mp4',
+    },
+    {
+      url: 'data:application/ogg;base64,YXVkaW8=',
+      mediaType: 'application/ogg',
+      filename: 'clip.ogg',
+      wantMediaType: 'audio/ogg',
+    },
+    {
+      url: 'data:video/webm;base64,YXVkaW8=',
+      mediaType: 'video/webm',
+      filename: 'clip.weba',
+      wantMediaType: 'audio/webm',
+    },
+  ]
+
+  for (const item of cases) {
+    const attachments = await createMessageAttachments([
+      {
+        type: 'file',
+        url: item.url,
+        mediaType: item.mediaType,
+        filename: item.filename,
+      },
+    ])
+
+    expect(attachments).toEqual([
+      expect.objectContaining({
+        mediaType: item.wantMediaType,
+        dataUrl: `data:${item.wantMediaType};base64,YXVkaW8=`,
+      }),
+    ])
+  }
+})
+
+test('video extensions repair generic MIME types', async () => {
+  const attachments = await createMessageAttachments([
+    {
+      type: 'file',
+      url: 'data:application/octet-stream;base64,YXZpZGVv',
+      mediaType: 'application/octet-stream',
+      filename: 'clip.mp4',
+    },
+  ])
+
+  expect(attachments).toEqual([
+    expect.objectContaining({
+      mediaType: 'video/mp4',
+      dataUrl: 'data:video/mp4;base64,YXZpZGVv',
+    }),
+  ])
 })
 
 test('attachment byte totals reflect decoded payload size', async () => {

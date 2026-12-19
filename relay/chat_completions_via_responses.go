@@ -92,6 +92,20 @@ func shouldTextRequestViaResponses(info *relaycommon.RelayInfo, adaptor channel.
 		service.ShouldChatCompletionsUseResponsesGlobal(info.ChannelId, info.ChannelType, info.OriginModelName)
 }
 
+func shouldChatMediaRequestViaResponses(info *relaycommon.RelayInfo, request *dto.GeneralOpenAIRequest, passThroughGlobal bool) bool {
+	if info == nil || request == nil || passThroughGlobal || info.ChannelSetting.PassThroughBodyEnabled {
+		return false
+	}
+	if info.ChannelType != constant.ChannelTypeOpenAI {
+		return false
+	}
+	modelName := strings.TrimSpace(info.UpstreamModelName)
+	if modelName == "" {
+		modelName = strings.TrimSpace(info.OriginModelName)
+	}
+	return openaichannel.IsResponsesMediaModel(modelName) && openaichannel.ChatRequestNeedsResponsesMedia(request)
+}
+
 func textRequestViaResponses(c *gin.Context, info *relaycommon.RelayInfo, adaptor channel.Adaptor, request any) (*dto.Usage, *types.NewAPIError) {
 	// A chat request takes the outbound plugins and the param override in
 	// chat form, before the conversion.

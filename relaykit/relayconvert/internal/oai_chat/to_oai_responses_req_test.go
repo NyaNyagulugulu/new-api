@@ -148,6 +148,118 @@ func TestChatCompletionsRequestToResponsesRequestRejectsMultipleChoices(t *testi
 	assert.Contains(t, err.Error(), "n>1")
 }
 
+func TestChatCompletionsRequestToResponsesRequestConvertsAudioInput(t *testing.T) {
+	const audioDataURL = "data:audio/mpeg;base64,YXVkaW8="
+	const pdfDataURL = "data:application/pdf;base64,cGRm"
+
+	tests := []struct {
+		name        string
+		content     map[string]any
+		wantType    string
+		wantDataKey string
+		wantData    string
+	}{
+		{
+			name: "file part carrying audio data URL becomes input audio",
+			content: map[string]any{
+				"type": "file",
+				"file": map[string]any{
+					"filename":  "clip.mp3",
+					"file_data": audioDataURL,
+				},
+			},
+			wantType:    "input_audio",
+			wantDataKey: "audio_url",
+			wantData:    audioDataURL,
+		},
+		{
+			name: "m4a filename clarifies generic data URL",
+			content: map[string]any{
+				"type": "file",
+				"file": map[string]any{
+					"filename":  "clip.m4a",
+					"file_data": "data:application/octet-stream;base64,YXVkaW8=",
+				},
+			},
+			wantType:    "input_audio",
+			wantDataKey: "audio_url",
+			wantData:    "data:audio/mp4;base64,YXVkaW8=",
+		},
+		{
+			name: "ogg filename clarifies application/ogg data URL",
+			content: map[string]any{
+				"type": "file",
+				"file": map[string]any{
+					"filename":  "clip.ogg",
+					"file_data": "data:application/ogg;base64,YXVkaW8=",
+				},
+			},
+			wantType:    "input_audio",
+			wantDataKey: "audio_url",
+			wantData:    "data:audio/ogg;base64,YXVkaW8=",
+		},
+		{
+			name: "chat input audio becomes input audio data URL",
+			content: map[string]any{
+				"type":        "input_audio",
+				"input_audio": map[string]any{"data": "YXVkaW8=", "format": "mp3"},
+			},
+			wantType:    "input_audio",
+			wantDataKey: "audio_url",
+			wantData:    audioDataURL,
+		},
+		{
+			name: "chat m4a input audio becomes audio/mp4 data URL",
+			content: map[string]any{
+				"type":        "input_audio",
+				"input_audio": map[string]any{"data": "YXVkaW8=", "format": "m4a"},
+			},
+			wantType:    "input_audio",
+			wantDataKey: "audio_url",
+			wantData:    "data:audio/mp4;base64,YXVkaW8=",
+		},
+		{
+			name: "non-audio file remains input file",
+			content: map[string]any{
+				"type": "file",
+				"file": map[string]any{
+					"filename":  "spec.pdf",
+					"file_data": pdfDataURL,
+				},
+			},
+			wantType:    "input_file",
+			wantDataKey: "file_data",
+			wantData:    pdfDataURL,
+		},
+		{
+			name: "video file remains input file for upstream upload",
+			content: map[string]any{
+				"type": "file",
+				"file": map[string]any{
+					"filename":  "clip.mp4",
+					"file_data": "data:video/mp4;base64,dmlkZW8=",
+				},
+			},
+			wantType:    "input_file",
+			wantDataKey: "file_data",
+			wantData:    "data:video/mp4;base64,dmlkZW8=",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ChatCompletionsRequestToResponsesRequest(context.Background(), &dto.GeneralOpenAIRequest{
+				Model:    "gpt-test",
+				Messages: []dto.Message{{Role: "user", Content: []any{tt.content}}},
+			})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantType, ojson.GetBytes(got.Input, "0.content.0.type").String())
+			assert.Equal(t, tt.wantData, ojson.GetBytes(got.Input, "0.content.0."+tt.wantDataKey).String())
+		})
+	}
+}
+
 func TestChatCompletionsRequestToResponsesRequestPreservesPenalties(t *testing.T) {
 	tests := []struct {
 		name          string

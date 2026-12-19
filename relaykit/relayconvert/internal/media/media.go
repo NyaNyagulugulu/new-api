@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -61,6 +62,97 @@ func ResponsesImageDetail(detail string) string {
 		return normalized
 	default:
 		return DefaultResponsesImageDetail
+	}
+}
+
+// ParseBase64DataURL returns the lowercased MIME type and base64 payload of a
+// data URL. It reports false when the URL is not base64-encoded or names no
+// MIME type.
+func ParseBase64DataURL(dataURL string) (string, string, bool) {
+	header, payload, ok := strings.Cut(strings.TrimSpace(dataURL), ",")
+	if !ok {
+		return "", "", false
+	}
+	scheme, metadata, ok := strings.Cut(header, ":")
+	if !ok || !strings.EqualFold(scheme, "data") {
+		return "", "", false
+	}
+	mediaType, params, _ := strings.Cut(metadata, ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	base64Encoded := false
+	for param := range strings.SplitSeq(params, ";") {
+		if strings.EqualFold(strings.TrimSpace(param), "base64") {
+			base64Encoded = true
+			break
+		}
+	}
+	if mediaType == "" || !base64Encoded {
+		return "", "", false
+	}
+	return mediaType, payload, true
+}
+
+// IsAudioMimeType reports whether mimeType names audio.
+func IsAudioMimeType(mimeType string) bool {
+	mediaType, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mimeType)), ";")
+	return strings.HasPrefix(strings.TrimSpace(mediaType), "audio/")
+}
+
+// AudioMimeTypeFromFormat returns the MIME type for a Chat Completions
+// input_audio format.
+func AudioMimeTypeFromFormat(format string) string {
+	switch normalized := strings.ToLower(strings.TrimSpace(format)); normalized {
+	case "":
+		return ""
+	case "mp3", "mpeg":
+		return "audio/mpeg"
+	case "wav", "wave":
+		return "audio/wav"
+	case "m4a", "m4b", "mp4":
+		return "audio/mp4"
+	default:
+		if strings.Contains(normalized, "/") {
+			return normalized
+		}
+		return "audio/" + normalized
+	}
+}
+
+// AudioMimeTypeFromFilename infers an audio MIME type from a file extension.
+func AudioMimeTypeFromFilename(filename string) string {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(filename))) {
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".m4a", ".m4b":
+		return "audio/mp4"
+	case ".ogg", ".oga":
+		return "audio/ogg"
+	case ".weba":
+		return "audio/webm"
+	case ".flac":
+		return "audio/flac"
+	case ".aac":
+		return "audio/aac"
+	case ".opus":
+		return "audio/opus"
+	default:
+		return ""
+	}
+}
+
+// ChatAudioFormat returns the Chat Completions input_audio format for an audio
+// MIME type.
+func ChatAudioFormat(mimeType string) (string, bool) {
+	mediaType, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mimeType)), ";")
+	switch strings.TrimSpace(mediaType) {
+	case "audio/mpeg", "audio/mp3":
+		return "mp3", true
+	case "audio/wav", "audio/wave", "audio/x-wav":
+		return "wav", true
+	default:
+		return "", false
 	}
 }
 

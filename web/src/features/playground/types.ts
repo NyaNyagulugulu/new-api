@@ -160,10 +160,14 @@ export interface ChatCompletionMessage {
 }
 
 export interface ContentPart {
-  type: 'text' | 'image_url' | 'file'
+  type: 'text' | 'image_url' | 'file' | 'input_audio'
   text?: string
   image_url?: {
     url: string
+  }
+  input_audio?: {
+    data: string
+    format: 'wav' | 'mp3'
   }
   file?: {
     filename?: string

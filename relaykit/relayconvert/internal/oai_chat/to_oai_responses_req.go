@@ -40,6 +40,61 @@ func normalizeChatImageURLToString(v any) any {
 	}
 }
 
+func chatAudioPartToResponses(part dto.MediaContent) (map[string]any, bool) {
+	audio := part.GetInputAudio()
+	if audio == nil {
+		return nil, false
+	}
+	data := strings.TrimSpace(audio.Data)
+	if data == "" {
+		return nil, false
+	}
+	if mimeType, _, ok := relaymedia.ParseBase64DataURL(data); ok {
+		if !relaymedia.IsAudioMimeType(mimeType) {
+			return nil, false
+		}
+		return map[string]any{
+			"type":      "input_audio",
+			"audio_url": data,
+		}, true
+	}
+	mimeType := relaymedia.AudioMimeTypeFromFormat(audio.Format)
+	if mimeType == "" {
+		return nil, false
+	}
+	return map[string]any{
+		"type":      "input_audio",
+		"audio_url": "data:" + mimeType + ";base64," + data,
+	}, true
+}
+
+func chatFilePartToResponsesAudio(file *dto.MessageFile) (map[string]any, bool) {
+	if file == nil {
+		return nil, false
+	}
+	data := strings.TrimSpace(file.FileData)
+	mimeType, payload, ok := relaymedia.ParseBase64DataURL(data)
+	if !ok {
+		return nil, false
+	}
+	if !relaymedia.IsAudioMimeType(mimeType) {
+		switch mimeType {
+		case "application/octet-stream", "application/ogg", "video/mp4", "video/webm":
+		default:
+			return nil, false
+		}
+		inferred := relaymedia.AudioMimeTypeFromFilename(file.FileName)
+		if inferred == "" {
+			return nil, false
+		}
+		data = "data:" + inferred + ";base64," + payload
+	}
+	return map[string]any{
+		"type":      "input_audio",
+		"audio_url": data,
+	}, true
+}
+
 func convertChatResponseFormatToResponsesText(reqFormat *dto.ResponseFormat) json.RawMessage {
 	if reqFormat == nil || strings.TrimSpace(reqFormat.Type) == "" {
 		return nil
@@ -198,14 +253,23 @@ func ChatCompletionsRequestToResponsesRequest(ctx context.Context, req *dto.Gene
 						"detail":    relaymedia.ResponsesImageDetail(sourceDetail),
 					})
 				case dto.ContentTypeInputAudio:
+					if converted, ok := chatAudioPartToResponses(part); ok {
+						contentParts = append(contentParts, converted)
+						continue
+					}
 					contentParts = append(contentParts, map[string]any{
 						"type":        "input_audio",
 						"input_audio": part.InputAudio,
 					})
 				case dto.ContentTypeFile:
+					file := part.GetFile()
+					if converted, ok := chatFilePartToResponsesAudio(file); ok {
+						contentParts = append(contentParts, converted)
+						continue
+					}
 					// Responses carries the file fields on the input_file part itself.
 					inputFile := map[string]any{"type": "input_file"}
-					if file := part.GetFile(); file != nil {
+					if file != nil {
 						if file.FileName != "" {
 							inputFile["filename"] = file.FileName
 						}

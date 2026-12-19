@@ -291,7 +291,7 @@ func responsesContentPartsToChatContent(ctx context.Context, parts []any) (any, 
 	chatParts := make([]any, 0, len(parts))
 	var textOnly strings.Builder
 	onlyText := true
-	droppedFile := false
+	droppedFallback := ""
 
 	for _, rawPart := range parts {
 		part, ok := rawPart.(map[string]any)
@@ -326,16 +326,28 @@ func responsesContentPartsToChatContent(ctx context.Context, parts []any) (any, 
 					Message:  reason + "; the file was omitted",
 					Severity: types.ConversionDiagnosticError,
 				})
-				droppedFile = true
+				if droppedFallback == "" {
+					droppedFallback = "[file]"
+				}
 				continue
 			}
 			chatParts = append(chatParts, chatPart)
 		case "input_audio":
 			onlyText = false
-			chatParts = append(chatParts, map[string]any{
-				"type":        dto.ContentTypeInputAudio,
-				"input_audio": responsesPartPayload(part, "input_audio"),
-			})
+			chatPart, reason := responsesAudioPartToChat(part)
+			if reason != "" {
+				convdiag.Add(ctx, types.ConversionDiagnostic{
+					Code:     "unsupported_media_type",
+					Path:     "input.content",
+					Message:  reason + "; the audio was omitted",
+					Severity: types.ConversionDiagnosticError,
+				})
+				if droppedFallback == "" {
+					droppedFallback = "[audio]"
+				}
+				continue
+			}
+			chatParts = append(chatParts, chatPart)
 		case "input_video":
 			onlyText = false
 			chatParts = append(chatParts, map[string]any{
@@ -351,9 +363,9 @@ func responsesContentPartsToChatContent(ctx context.Context, parts []any) (any, 
 	if onlyText {
 		return textOnly.String(), nil
 	}
-	if len(chatParts) == 0 && droppedFile {
+	if len(chatParts) == 0 && droppedFallback != "" {
 		// Chat rejects an empty content array; name what was omitted instead.
-		return "[file]", nil
+		return droppedFallback, nil
 	}
 	return chatParts, nil
 }
@@ -532,6 +544,34 @@ func responsesImagePartToChatImageURL(part map[string]any) any {
 		return part
 	}
 	return imageURL
+}
+
+func responsesAudioPartToChat(part map[string]any) (map[string]any, string) {
+	if payload, ok := part["input_audio"]; ok {
+		return map[string]any{
+			"type":        dto.ContentTypeInputAudio,
+			"input_audio": payload,
+		}, ""
+	}
+	audioURL := strings.TrimSpace(kitutil.Interface2String(part["audio_url"]))
+	if audioURL == "" {
+		return nil, "input_audio carries no audio_url or input_audio payload"
+	}
+	mimeType, base64Data, ok := relaymedia.ParseBase64DataURL(audioURL)
+	if !ok {
+		return nil, "input_audio audio_url must be a base64 data URL"
+	}
+	format, ok := relaymedia.ChatAudioFormat(mimeType)
+	if !ok {
+		return nil, fmt.Sprintf("OpenAI Chat Completions input_audio accepts only MP3 or WAV, not %q", mimeType)
+	}
+	return map[string]any{
+		"type": dto.ContentTypeInputAudio,
+		"input_audio": map[string]any{
+			"data":   base64Data,
+			"format": format,
+		},
+	}, ""
 }
 
 // responsesFilePartToChat maps a Responses input_file onto Chat Completions,

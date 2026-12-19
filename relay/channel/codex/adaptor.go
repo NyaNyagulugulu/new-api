@@ -64,6 +64,13 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 	if err := normalizeCodexResponsesInput(&request); err != nil {
 		return nil, err
 	}
+	modelName := strings.TrimSpace(request.Model)
+	if info != nil && strings.TrimSpace(info.UpstreamModelName) != "" {
+		modelName = info.UpstreamModelName
+	}
+	if err := openai.PrepareResponsesVideoRequest(c, info, &request, modelName, a.SetupRequestHeader); err != nil {
+		return nil, err
+	}
 
 	if info != nil && info.ChannelSetting.SystemPrompt != "" {
 		systemPrompt := info.ChannelSetting.SystemPrompt

@@ -76,7 +76,8 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 
 	passThroughGlobal := model_setting.GetGlobalSettings().PassThroughRequestEnabled
 	if info.RelayMode == relayconstant.RelayModeChatCompletions &&
-		shouldTextRequestViaResponses(info, adaptor, passThroughGlobal) {
+		(shouldTextRequestViaResponses(info, adaptor, passThroughGlobal) ||
+			shouldChatMediaRequestViaResponses(info, request, passThroughGlobal)) {
 		applySystemPromptIfNeeded(c, info, request)
 		usage, newApiErr := textRequestViaResponses(c, info, adaptor, request)
 		if newApiErr != nil {

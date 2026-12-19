@@ -249,7 +249,7 @@ func ContentPartToFileSource(part map[string]any) types.FileSource {
 	case "input_file":
 		data, mimeType = responsesPartDataAndMime(part, "file", "file_data", "file_url", "url")
 	case "input_audio":
-		data, mimeType = responsesPartDataAndMime(part, "input_audio", "data", "url")
+		data, mimeType = responsesPartDataAndMime(part, "input_audio", "audio_url", "data", "url")
 		if mimeType == "" {
 			if payload, ok := part["input_audio"].(map[string]any); ok {
 				if format := strings.TrimSpace(kitutil.Interface2String(payload["format"])); format != "" {

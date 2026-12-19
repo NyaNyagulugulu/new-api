@@ -44,6 +44,36 @@ func TestResponsesOnlyAdaptorOverridesPassThroughRouting(t *testing.T) {
 	assert.False(t, shouldTextRequestViaResponses(info, &openaichannel.Adaptor{}, true))
 }
 
+func TestShouldRouteGPT63MediaViaResponses(t *testing.T) {
+	info := &relaycommon.RelayInfo{
+		OriginModelName: "gpt-6.3-astra",
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelId:         31,
+			ChannelType:       constant.ChannelTypeOpenAI,
+			UpstreamModelName: "gpt-6.3-astra",
+		},
+	}
+	videoRequest := &dto.GeneralOpenAIRequest{
+		Model: "gpt-6.3-astra",
+		Messages: []dto.Message{{Role: "user", Content: []any{map[string]any{
+			"type": "file",
+			"file": map[string]any{
+				"filename":  "clip.mp4",
+				"file_data": "data:video/mp4;base64,dmlkZW8=",
+			},
+		}}}},
+	}
+	assert.True(t, shouldChatMediaRequestViaResponses(info, videoRequest, false))
+	assert.False(t, shouldChatMediaRequestViaResponses(info, videoRequest, true))
+
+	info.ChannelSetting.PassThroughBodyEnabled = true
+	assert.False(t, shouldChatMediaRequestViaResponses(info, videoRequest, false))
+	info.ChannelSetting.PassThroughBodyEnabled = false
+
+	info.UpstreamModelName = "gpt-6.2-astra"
+	assert.False(t, shouldChatMediaRequestViaResponses(info, videoRequest, false))
+}
+
 func TestPrepareResponsesRequestRetainsConvertedAdaptor(t *testing.T) {
 	type capturedRequest struct {
 		path string

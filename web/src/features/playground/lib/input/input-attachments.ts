@@ -26,6 +26,31 @@ export const MAX_ATTACHMENT_FILE_BYTES = 4 * 1024 * 1024
 export const MAX_TOTAL_ATTACHMENT_BYTES = 8 * 1024 * 1024
 const MAX_IMAGE_EDGE = 2048
 const IMAGE_QUALITY = 0.85
+const AUDIO_MIME_TYPES_BY_EXTENSION: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  m4b: 'audio/mp4',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  weba: 'audio/webm',
+  flac: 'audio/flac',
+  aac: 'audio/aac',
+  opus: 'audio/opus',
+}
+const VIDEO_MIME_TYPES_BY_EXTENSION: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+}
+const AMBIGUOUS_AUDIO_MIME_TYPES = new Set([
+  'application/ogg',
+  'video/mp4',
+  'video/webm',
+])
 
 export function getDataUrlByteLength(dataUrl: string): number {
   const separatorIndex = dataUrl.indexOf(',')
@@ -77,9 +102,41 @@ async function compressImageDataUrl(
   }
 }
 
-function getMediaType(dataUrl: string, fallback: string): string {
+function getMediaType(
+  dataUrl: string,
+  fallback: string,
+  filename?: string
+): string {
   const match = /^data:([^;,]+)/.exec(dataUrl)
-  return match?.[1] ?? fallback
+  const mediaType = match?.[1]
+  const extension = filename?.split('.').pop()?.toLowerCase()
+  const inferredAudio = extension
+    ? AUDIO_MIME_TYPES_BY_EXTENSION[extension]
+    : undefined
+  const inferredVideo = extension
+    ? VIDEO_MIME_TYPES_BY_EXTENSION[extension]
+    : undefined
+  if (mediaType && mediaType !== 'application/octet-stream') {
+    if (inferredAudio && AMBIGUOUS_AUDIO_MIME_TYPES.has(mediaType)) {
+      return inferredAudio
+    }
+    return mediaType
+  }
+  return inferredAudio || inferredVideo || mediaType || fallback
+}
+
+function normalizeDataUrlMediaType(dataUrl: string, mediaType: string): string {
+  if (
+    !dataUrl.startsWith('data:') ||
+    mediaType === 'application/octet-stream'
+  ) {
+    return dataUrl
+  }
+  const separatorIndex = dataUrl.indexOf(',')
+  if (separatorIndex === -1) return dataUrl
+  const currentMediaType = dataUrl.slice(5, separatorIndex).split(';', 1)[0]
+  if (currentMediaType === mediaType) return dataUrl
+  return `data:${mediaType};base64,${dataUrl.slice(separatorIndex + 1)}`
 }
 
 export async function createMessageAttachments(
@@ -91,8 +148,16 @@ export async function createMessageAttachments(
     if (!file.url?.startsWith('data:')) continue
 
     const sourceMediaType = file.mediaType || 'application/octet-stream'
-    const dataUrl = await compressImageDataUrl(file.url, sourceMediaType)
-    const mediaType = getMediaType(dataUrl, sourceMediaType)
+    const compressedDataUrl = await compressImageDataUrl(
+      file.url,
+      sourceMediaType
+    )
+    const mediaType = getMediaType(
+      compressedDataUrl,
+      sourceMediaType,
+      file.filename
+    )
+    const dataUrl = normalizeDataUrlMediaType(compressedDataUrl, mediaType)
 
     attachments.push({
       id: nanoid(),

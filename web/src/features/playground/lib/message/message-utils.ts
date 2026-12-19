@@ -27,6 +27,14 @@ import type {
   ContentPart,
 } from '../../types'
 
+const CHAT_AUDIO_FORMATS: Record<string, 'mp3' | 'wav'> = {
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/x-wav': 'wav',
+}
+
 /**
  * Create a new message version
  */
@@ -198,6 +206,21 @@ export function buildMessageContent(
   }
 
   for (const attachment of attachments) {
+    const audioFormat = CHAT_AUDIO_FORMATS[attachment.mediaType.toLowerCase()]
+    if (audioFormat && attachment.dataUrl.startsWith('data:')) {
+      const separatorIndex = attachment.dataUrl.indexOf(',')
+      if (separatorIndex >= 0) {
+        parts.push({
+          type: 'input_audio',
+          input_audio: {
+            data: attachment.dataUrl.slice(separatorIndex + 1),
+            format: audioFormat,
+          },
+        })
+        continue
+      }
+    }
+
     if (
       attachment.kind === 'image' &&
       attachment.mediaType.startsWith('image/')
