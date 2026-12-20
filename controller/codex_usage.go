@@ -317,24 +317,28 @@ func ListCodexAccounts(c *gin.Context) {
 				email, _ = service.ExtractEmailFromJWT(key.AccessToken)
 			}
 		}
+		hasTOTP := strings.TrimSpace(row.TOTPSecretCiphertext) != ""
 		items = append(items, gin.H{
-			"id":                row.Id,
-			"name":              row.Name,
-			"test_model":        row.TestModel,
-			"status":            row.Status,
-			"priority":          row.GetPriority(),
-			"weight":            row.GetWeight(),
-			"base_url":          row.GetBaseURL(),
-			"proxy":             row.Proxy,
-			"pool_group":        row.PoolGroup,
-			"group":             row.Group,
-			"models":            row.Models,
-			"email":             email,
-			"expired":           expired,
-			"valid":             valid,
-			"auth_status":       row.AuthStatus,
-			"auth_updated_time": row.AuthUpdatedTime,
-			"disabled_reason":   row.DisabledReason,
+			"id":                   row.Id,
+			"name":                 row.Name,
+			"test_model":           row.TestModel,
+			"status":               row.Status,
+			"priority":             row.GetPriority(),
+			"weight":               row.GetWeight(),
+			"base_url":             row.GetBaseURL(),
+			"proxy":                row.Proxy,
+			"pool_group":           row.PoolGroup,
+			"group":                row.Group,
+			"models":               row.Models,
+			"email":                email,
+			"expired":              expired,
+			"valid":                valid,
+			"auth_status":          row.AuthStatus,
+			"auth_updated_time":    row.AuthUpdatedTime,
+			"disabled_reason":      row.DisabledReason,
+			"has_totp":             hasTOTP,
+			"verification_type":    service.CodexVerificationKindForAccount(row),
+			"verification_pending": service.HasPendingCodexVerification(row.Id),
 		})
 	}
 	common.ApiSuccess(c, gin.H{"items": items, "total": total})
@@ -541,6 +545,8 @@ func writeCodexLoginError(c *gin.Context, err error) {
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Enter a 6-digit TOTP verification code"), gin.H{"code": "codex_invalid_totp_code"})
 	case errors.Is(err, service.ErrCodexLoginTOTPRejected):
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("The TOTP verification code was rejected. Check the secret or code and try again."), gin.H{"code": "codex_totp_rejected"})
+	case errors.Is(err, service.ErrCodexLoginEmailCodeRejected):
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("The email verification code was rejected. Try again."), gin.H{"code": "codex_email_code_rejected"})
 	case errors.Is(err, service.ErrCodexLoginVerificationRequired):
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("This account requires additional verification that cannot be completed automatically."), gin.H{"code": "codex_verification_required"})
 	case errors.Is(err, service.ErrCodexLoginAccountBanned):
@@ -552,6 +558,40 @@ func writeCodexLoginError(c *gin.Context, err error) {
 	default:
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Codex login failed. Please try again."), gin.H{"code": "codex_login_failed"})
 	}
+}
+
+func VerifyCodexAccount(c *gin.Context) {
+	account, err := resolveCodexAccount(c)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+		Kind string `json:"kind"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	outcome, err := service.VerifyCodexAccount(c.Request.Context(), account.Id, req.Kind, req.Code)
+	if err != nil {
+		if errors.Is(err, service.ErrCodexVerificationNotAvailable) {
+			common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Verification is not available for this account."), gin.H{"code": "codex_verification_not_available"})
+			return
+		}
+		common.ApiError(c, err)
+		return
+	}
+	if outcome.Success {
+		common.ApiSuccess(c, gin.H{"verified": true})
+		return
+	}
+	fields := gin.H{"code": outcome.Code}
+	if outcome.Need != "" {
+		fields["need"] = outcome.Need
+	}
+	common.ApiErrorStatus(c, http.StatusOK, common.NewMessage(outcome.Message), fields)
 }
 
 func UpdateCodexAccount(c *gin.Context) {
@@ -639,6 +679,32 @@ func RefreshCodexAccount(c *gin.Context) {
 	account, err := resolveCodexAccount(c)
 	if err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if service.CodexVerificationKindForAccount(account) != "" {
+		outcome, err := service.StartCodexAccountVerification(c.Request.Context(), account.Id)
+		if err != nil {
+			if errors.Is(err, service.ErrCodexVerificationNotAvailable) {
+				common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Verification is not available for this account."), gin.H{"code": "codex_verification_not_available"})
+				return
+			}
+			common.ApiError(c, err)
+			return
+		}
+		service.ClearPoolAccountCooldown(account.Id)
+		if outcome.Success {
+			common.ApiSuccess(c, gin.H{"pending": false})
+			return
+		}
+		if outcome.Need != "" {
+			common.ApiSuccess(c, gin.H{"pending": true, "verification_type": outcome.Need})
+			return
+		}
+		fields := gin.H{"code": outcome.Code}
+		if outcome.Need != "" {
+			fields["need"] = outcome.Need
+		}
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage(outcome.Message), fields)
 		return
 	}
 	key, refreshedAccount, err := service.RefreshCodexAccountCredential(c.Request.Context(), account.Id)

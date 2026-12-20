@@ -1003,6 +1003,9 @@ export type CodexPoolAccount = {
   valid: boolean
   auth_status?: string
   auth_updated_time?: number
+  has_totp?: boolean
+  verification_type?: 'email' | 'totp' | ''
+  verification_pending?: boolean
   disabled_reason?: string
   weight?: number
   base_url?: string
@@ -1074,6 +1077,19 @@ export async function refreshCodexPoolAccount(id: number) {
     {},
     channelActionConfig()
   )
+  return res.data
+}
+
+export type CodexPoolVerificationKind = 'email' | 'totp'
+
+export async function verifyCodexPoolAccount(
+  id: number,
+  input: { code: string; kind: CodexPoolVerificationKind }
+) {
+  const res = await api.post(`/api/channel/pool/codex/${id}/verify`, input, {
+    ...channelActionConfig(),
+    timeout: 120_000,
+  })
   return res.data
 }
 

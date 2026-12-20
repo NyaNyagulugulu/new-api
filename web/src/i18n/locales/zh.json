@@ -8297,6 +8297,21 @@
     "This account requires a TOTP secret or verification code to sign in.": "该账号需要 TOTP 密钥或验证码才能登录。",
     "Enter a valid Base32 TOTP secret or 6-digit code": "请输入有效的 Base32 TOTP 密钥或 6 位验证码",
     "Enter a 6-digit TOTP verification code": "请输入 6 位 TOTP 验证码",
-    "The TOTP verification code was rejected. Check the secret or code and try again.": "TOTP 验证码被拒绝，请检查密钥或验证码后重试。"
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "TOTP 验证码被拒绝，请检查密钥或验证码后重试。",
+    "Verify email code": "验证邮箱验证码",
+    "Verify TOTP code": "验证 TOTP 验证码",
+    "Email verification code": "邮箱验证码",
+    "TOTP verification code": "TOTP 验证码",
+    "TOTP verification required": "需要 TOTP 验证",
+    "Verification succeeded": "验证成功",
+    "Enter a 6-digit verification code": "请输入 6 位验证码",
+    "The email verification code was rejected. Try again.": "邮箱验证码被拒绝，请重试。",
+    "The TOTP verification code was rejected. Try again.": "TOTP 验证码被拒绝，请重试。",
+    "Email verification code accepted. Enter the TOTP verification code.": "邮箱验证码已通过，请输入 TOTP 验证码。",
+    "Enter the email verification code.": "请输入邮箱验证码。",
+    "Enter the TOTP verification code.": "请输入 TOTP 验证码。",
+    "Verification timed out. Please try again.": "验证超时，请重试。",
+    "Verification is not available for this account.": "此账号当前无法验证。",
+    "Enter a valid verification code.": "请输入有效的验证码。"
   }
 }

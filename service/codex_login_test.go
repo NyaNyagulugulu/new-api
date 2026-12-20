@@ -72,6 +72,7 @@ func TestCodexLoginErrorFromPage(t *testing.T) {
 	assert.ErrorIs(t, codexLoginErrorFromPage("Incorrect code. Please try again.", "", true), ErrCodexLoginTOTPRejected)
 	assert.ErrorIs(t, codexLoginErrorFromPage("Too many attempts", "", false), ErrCodexLoginFailed)
 	assert.ErrorIs(t, codexLoginErrorFromPage("", "Your account has been deactivated.", false), ErrCodexLoginAccountBanned)
+	assert.ErrorIs(t, codexLoginErrorFromPage("", "You do not have an account because it has been deleted or deactivated.", true), ErrCodexLoginAccountBanned)
 	assert.ErrorIs(t, codexLoginErrorFromPage("Access to your account has been restricted.", "", false), ErrCodexLoginAccountBanned)
 	assert.NoError(t, codexLoginErrorFromPage("", "Check your authenticator app", false))
 }
@@ -264,6 +265,10 @@ func TestReloginCodexAccountMarksActionRequired(t *testing.T) {
 			require.NoError(t, db.First(&stored, account.Id).Error)
 			assert.Equal(t, tc.wantStatus, stored.AuthStatus)
 			assert.True(t, poolAccountCoolingDown(account.Id, time.Now()))
+			if errors.Is(tc.loginErr, ErrCodexLoginAccountBanned) {
+				assert.Equal(t, common.ChannelStatusAutoDisabled, stored.Status)
+				assert.Equal(t, "Account banned", stored.DisabledReason)
+			}
 		})
 	}
 }
@@ -284,7 +289,7 @@ func TestProcessChannelErrorStartsCodexAccountReloginOnUnauthorized(t *testing.T
 
 	started := make(chan int, 1)
 	previousRunner := codexAccountReloginRunner
-	codexAccountReloginRunner = func(_ context.Context, accountID int) {
+	codexAccountReloginRunner = func(_ context.Context, accountID int, _ *codexVerifySession, _ bool) {
 		started <- accountID
 	}
 	t.Cleanup(func() { codexAccountReloginRunner = previousRunner })
@@ -313,6 +318,179 @@ func TestProcessChannelErrorStartsCodexAccountReloginOnUnauthorized(t *testing.T
 	require.NoError(t, db.First(&stored, account.Id).Error)
 	assert.Equal(t, model.CodexAuthStatusReloginPending, stored.AuthStatus)
 	assert.True(t, poolAccountCoolingDown(account.Id, time.Now()))
+}
+
+func TestCodexBrowserFingerprintIsolation(t *testing.T) {
+	t.Setenv("CODEX_LOGIN_PROFILE_DIR", t.TempDir())
+	first := codexBrowserFingerprintForEmail("first@example.com", "/bin/true")
+	firstAgain := codexBrowserFingerprintForEmail("first@example.com", "/bin/true")
+	second := codexBrowserFingerprintForEmail("second@example.com", "/bin/true")
+	assert.Equal(t, first, firstAgain)
+	assert.NotEqual(t, first.ProfileKey, second.ProfileKey)
+	assert.NotEqual(t, first, second)
+
+	firstDir, err := codexLoginProfileDir("first@example.com")
+	require.NoError(t, err)
+	secondDir, err := codexLoginProfileDir("second@example.com")
+	require.NoError(t, err)
+	assert.NotEqual(t, firstDir, secondDir)
+	assert.Contains(t, firstDir, first.ProfileKey)
+}
+
+func TestCodexVerificationKindForAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		account model.CodexAccount
+		want    string
+	}{
+		{name: "email", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusEmailVerificationNeeded, PasswordCiphertext: "pw"}, want: CodexVerifyKindEmail},
+		{name: "totp", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusTOTPVerificationNeeded, PasswordCiphertext: "pw"}, want: CodexVerifyKindTOTP},
+		{name: "missing totp secret", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusReauthRequired, PasswordCiphertext: "pw"}, want: CodexVerifyKindTOTP},
+		{name: "stored totp does not need code", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusReauthRequired, PasswordCiphertext: "pw", TOTPSecretCiphertext: "totp"}, want: ""},
+		{name: "banned", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusBanned, PasswordCiphertext: "pw"}, want: ""},
+		{name: "active", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusActive, PasswordCiphertext: "pw"}, want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, CodexVerificationKindForAccount(&tc.account))
+		})
+	}
+}
+
+func TestCodexVerifySessionRoutesMismatchedCode(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	session := newCodexVerifySession(1)
+	t.Cleanup(func() { session.finish(CodexVerifyOutcome{}) })
+
+	waitCh := make(chan *codexVerifySubmission, 1)
+	go func() {
+		sub, err := session.wait(ctx, CodexVerifyKindEmail)
+		if err == nil {
+			waitCh <- sub
+		}
+	}()
+
+	outcome, err := session.submit(ctx, CodexVerifyKindTOTP, "123456")
+	require.NoError(t, err)
+	assert.Equal(t, CodexVerifyKindEmail, outcome.Need)
+
+	submitCh := make(chan CodexVerifyOutcome, 1)
+	go func() {
+		result, submitErr := session.submit(ctx, CodexVerifyKindEmail, "654321")
+		if submitErr == nil {
+			submitCh <- result
+		}
+	}()
+	sub := <-waitCh
+	require.NotNil(t, sub)
+	assert.Equal(t, "654321", sub.code)
+	session.reply(sub, CodexVerifyOutcome{Success: true})
+	assert.True(t, (<-submitCh).Success)
+}
+
+func TestVerifyCodexAccountSubmitsToPendingSession(t *testing.T) {
+	newCodexAuthTestDB(t)
+	account, err := SaveCodexAccountLogin(CodexLoginInput{
+		Email:    "user@example.com",
+		Password: "stored-password",
+	}, &CodexOAuthKey{AccessToken: "access", RefreshToken: "refresh", AccountID: "account-1", Email: "user@example.com"}, "")
+	require.NoError(t, err)
+	require.NoError(t, model.UpdateCodexAccount(account.Id, map[string]any{"auth_status": model.CodexAuthStatusEmailVerificationNeeded}))
+	session := registerCodexVerifySession(account.Id)
+	t.Cleanup(func() { session.finish(CodexVerifyOutcome{}) })
+
+	waitCh := make(chan string, 1)
+	go func() {
+		sub, waitErr := session.wait(context.Background(), CodexVerifyKindEmail)
+		if waitErr != nil {
+			return
+		}
+		waitCh <- sub.code
+		session.reply(sub, CodexVerifyOutcome{Success: true})
+		session.finish(CodexVerifyOutcome{Success: true})
+	}()
+
+	outcome, err := VerifyCodexAccount(context.Background(), account.Id, CodexVerifyKindEmail, "123456")
+	require.NoError(t, err)
+	assert.True(t, outcome.Success)
+	assert.Equal(t, "123456", <-waitCh)
+}
+
+func TestVerifyCodexAccountStartsReloginWithoutPendingSession(t *testing.T) {
+	newCodexAuthTestDB(t)
+	account, err := SaveCodexAccountLogin(CodexLoginInput{
+		Email:    "user@example.com",
+		Password: "stored-password",
+	}, &CodexOAuthKey{AccessToken: "access", RefreshToken: "refresh", AccountID: "account-1", Email: "user@example.com"}, "")
+	require.NoError(t, err)
+	t.Cleanup(func() { ClearPoolAccountCooldown(account.Id) })
+
+	previousRunner := codexAccountReloginRunner
+	started := make(chan struct{}, 1)
+	codexAccountReloginRunner = func(ctx context.Context, _ int, session *codexVerifySession, force bool) {
+		started <- struct{}{}
+		if !force {
+			return
+		}
+		sub, waitErr := session.wait(ctx, CodexVerifyKindTOTP)
+		if waitErr != nil {
+			return
+		}
+		session.reply(sub, CodexVerifyOutcome{Success: true})
+		session.finish(CodexVerifyOutcome{Success: true})
+	}
+	t.Cleanup(func() { codexAccountReloginRunner = previousRunner })
+
+	outcome, err := VerifyCodexAccount(context.Background(), account.Id, CodexVerifyKindTOTP, "123456")
+	require.NoError(t, err)
+	assert.True(t, outcome.Success)
+	select {
+	case <-started:
+	default:
+		t.Fatal("forced relogin was not started")
+	}
+}
+
+func TestReloginCodexAccountFinishesVerificationSession(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		loginKey    *CodexOAuthKey
+		loginErr    error
+		wantSuccess bool
+		wantCode    string
+	}{
+		{
+			name:        "success",
+			loginKey:    &CodexOAuthKey{AccessToken: "new-access", RefreshToken: "new-refresh", AccountID: "account-1", Email: "user@example.com"},
+			wantSuccess: true,
+		},
+		{
+			name:     "banned",
+			loginErr: ErrCodexLoginAccountBanned,
+			wantCode: "codex_account_banned",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			newCodexAuthTestDB(t)
+			account, err := SaveCodexAccountLogin(CodexLoginInput{
+				Email:    "user@example.com",
+				Password: "stored-password",
+			}, &CodexOAuthKey{AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", Email: "user@example.com"}, "")
+			require.NoError(t, err)
+			t.Cleanup(func() { ClearPoolAccountCooldown(account.Id) })
+			session := registerCodexVerifySession(account.Id)
+			t.Cleanup(func() { session.finish(CodexVerifyOutcome{}) })
+
+			reloginCodexAccountWithSession(context.Background(), account.Id, func(context.Context, CodexLoginInput, string) (*CodexOAuthKey, error) {
+				return tc.loginKey, tc.loginErr
+			}, session, false)
+
+			outcome, finished := session.finishOutcome()
+			require.True(t, finished)
+			assert.Equal(t, tc.wantSuccess, outcome.Success)
+			assert.Equal(t, tc.wantCode, outcome.Code)
+		})
+	}
 }
 
 func TestRefreshCodexOAuthTokenClassifiesInvalidatedSession(t *testing.T) {

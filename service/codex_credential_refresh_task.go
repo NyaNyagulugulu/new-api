@@ -94,6 +94,7 @@ func runCodexCredentialAutoRefreshOnce() {
 			case model.CodexAuthStatusReauthRequired,
 				model.CodexAuthStatusLoginFailed,
 				model.CodexAuthStatusEmailVerificationNeeded,
+				model.CodexAuthStatusTOTPVerificationNeeded,
 				model.CodexAuthStatusBanned:
 				continue
 			}

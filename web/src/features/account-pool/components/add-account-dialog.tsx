@@ -47,8 +47,8 @@ import {
 import { codexAuthFileToChannelKey } from '@/features/channels/lib/codex-auth'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
+  getServerErrorCode,
   getServerErrorMessage,
-  getServerErrorSources,
 } from '@/lib/server-error-message'
 
 import {
@@ -68,13 +68,6 @@ type AddAccountDialogProps = {
 type LoginError = {
   code: string
   message: string
-}
-
-function serverErrorCode(value: unknown): string | undefined {
-  for (const source of getServerErrorSources(value)) {
-    if (typeof source.code === 'string' && source.code) return source.code
-  }
-  return undefined
 }
 
 export function AddAccountDialog(props: AddAccountDialogProps) {
@@ -113,7 +106,7 @@ export function AddAccountDialog(props: AddAccountDialogProps) {
       closeDialog()
     },
     onError: (error) => {
-      const code = serverErrorCode(error)
+      const code = getServerErrorCode(error)
       if (code === 'codex_totp_required') {
         setLoginError({
           code,

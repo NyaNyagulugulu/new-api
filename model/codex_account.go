@@ -15,6 +15,7 @@ const (
 	CodexAuthStatusReauthRequired          = "reauth_required"
 	CodexAuthStatusLoginFailed             = "login_failed"
 	CodexAuthStatusEmailVerificationNeeded = "email_verification_required"
+	CodexAuthStatusTOTPVerificationNeeded  = "totp_verification_required"
 	CodexAuthStatusBanned                  = "banned"
 )
 

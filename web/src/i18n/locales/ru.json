@@ -8297,6 +8297,21 @@
     "This account requires a TOTP secret or verification code to sign in.": "Для входа в эту учетную запись требуется секрет TOTP или код подтверждения.",
     "Enter a valid Base32 TOTP secret or 6-digit code": "Введите действительный секрет TOTP в формате Base32 или 6-значный код",
     "Enter a 6-digit TOTP verification code": "Введите 6-значный код подтверждения TOTP",
-    "The TOTP verification code was rejected. Check the secret or code and try again.": "Код подтверждения TOTP отклонен. Проверьте секрет или код и повторите попытку."
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "Код подтверждения TOTP отклонен. Проверьте секрет или код и повторите попытку.",
+    "Verify email code": "Подтвердить код из письма",
+    "Verify TOTP code": "Подтвердить код TOTP",
+    "Email verification code": "Код из письма",
+    "TOTP verification code": "Код TOTP",
+    "TOTP verification required": "Требуется проверка TOTP",
+    "Verification succeeded": "Проверка пройдена",
+    "Enter a 6-digit verification code": "Введите 6-значный код подтверждения",
+    "The email verification code was rejected. Try again.": "Код подтверждения из письма отклонён. Попробуйте снова.",
+    "The TOTP verification code was rejected. Try again.": "Код TOTP отклонён. Попробуйте снова.",
+    "Email verification code accepted. Enter the TOTP verification code.": "Код из письма принят. Введите код TOTP.",
+    "Enter the email verification code.": "Введите код подтверждения из письма.",
+    "Enter the TOTP verification code.": "Введите код подтверждения TOTP.",
+    "Verification timed out. Please try again.": "Время проверки истекло. Попробуйте снова.",
+    "Verification is not available for this account.": "Проверка недоступна для этого аккаунта.",
+    "Enter a valid verification code.": "Введите корректный код подтверждения."
   }
 }

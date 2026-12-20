@@ -8297,6 +8297,21 @@
     "This account requires a TOTP secret or verification code to sign in.": "Ce compte nécessite un secret TOTP ou un code de vérification pour se connecter.",
     "Enter a valid Base32 TOTP secret or 6-digit code": "Saisissez un secret TOTP Base32 valide ou un code à 6 chiffres",
     "Enter a 6-digit TOTP verification code": "Saisissez un code de vérification TOTP à 6 chiffres",
-    "The TOTP verification code was rejected. Check the secret or code and try again.": "Le code de vérification TOTP a été refusé. Vérifiez le secret ou le code et réessayez."
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "Le code de vérification TOTP a été refusé. Vérifiez le secret ou le code et réessayez.",
+    "Verify email code": "Vérifier le code e-mail",
+    "Verify TOTP code": "Vérifier le code TOTP",
+    "Email verification code": "Code de vérification e-mail",
+    "TOTP verification code": "Code de vérification TOTP",
+    "TOTP verification required": "Vérification TOTP requise",
+    "Verification succeeded": "Vérification réussie",
+    "Enter a 6-digit verification code": "Saisissez un code de vérification à 6 chiffres",
+    "The email verification code was rejected. Try again.": "Le code de vérification e-mail a été refusé. Réessayez.",
+    "The TOTP verification code was rejected. Try again.": "Le code de vérification TOTP a été refusé. Réessayez.",
+    "Email verification code accepted. Enter the TOTP verification code.": "Code e-mail accepté. Saisissez le code de vérification TOTP.",
+    "Enter the email verification code.": "Saisissez le code de vérification e-mail.",
+    "Enter the TOTP verification code.": "Saisissez le code de vérification TOTP.",
+    "Verification timed out. Please try again.": "La vérification a expiré. Réessayez.",
+    "Verification is not available for this account.": "La vérification n'est pas disponible pour ce compte.",
+    "Enter a valid verification code.": "Saisissez un code de vérification valide."
   }
 }

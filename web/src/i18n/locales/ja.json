@@ -8297,6 +8297,21 @@
     "This account requires a TOTP secret or verification code to sign in.": "このアカウントには TOTP シークレットまたは確認コードが必要です。",
     "Enter a valid Base32 TOTP secret or 6-digit code": "有効な Base32 TOTP シークレットまたは 6 桁のコードを入力してください",
     "Enter a 6-digit TOTP verification code": "6 桁の TOTP 確認コードを入力してください",
-    "The TOTP verification code was rejected. Check the secret or code and try again.": "TOTP 確認コードが拒否されました。シークレットまたはコードを確認して再試行してください。"
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "TOTP 確認コードが拒否されました。シークレットまたはコードを確認して再試行してください。",
+    "Verify email code": "メール認証コードを確認",
+    "Verify TOTP code": "TOTP 認証コードを確認",
+    "Email verification code": "メール認証コード",
+    "TOTP verification code": "TOTP 認証コード",
+    "TOTP verification required": "TOTP 認証が必要です",
+    "Verification succeeded": "認証に成功しました",
+    "Enter a 6-digit verification code": "6 桁の認証コードを入力してください",
+    "The email verification code was rejected. Try again.": "メール認証コードが拒否されました。もう一度お試しください。",
+    "The TOTP verification code was rejected. Try again.": "TOTP 認証コードが拒否されました。もう一度お試しください。",
+    "Email verification code accepted. Enter the TOTP verification code.": "メール認証コードが確認されました。TOTP 認証コードを入力してください。",
+    "Enter the email verification code.": "メール認証コードを入力してください。",
+    "Enter the TOTP verification code.": "TOTP 認証コードを入力してください。",
+    "Verification timed out. Please try again.": "認証がタイムアウトしました。もう一度お試しください。",
+    "Verification is not available for this account.": "このアカウントでは認証を利用できません。",
+    "Enter a valid verification code.": "有効な認証コードを入力してください。"
   }
 }

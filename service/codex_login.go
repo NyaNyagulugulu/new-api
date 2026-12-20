@@ -9,6 +9,7 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -16,11 +17,16 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -32,6 +38,7 @@ const (
 	codexLoginTimeout      = 90 * time.Second
 	codexLoginPollInterval = 350 * time.Millisecond
 	codexLoginStateTimeout = 12 * time.Second
+	codexLoginSlotCount    = 4
 )
 
 var (
@@ -41,12 +48,17 @@ var (
 	ErrCodexLoginInvalidTOTPSecret    = errors.New("invalid TOTP secret")
 	ErrCodexLoginInvalidTOTPCode      = errors.New("invalid TOTP verification code")
 	ErrCodexLoginTOTPRejected         = errors.New("TOTP code was rejected")
+	ErrCodexLoginEmailCodeRejected    = errors.New("email verification code was rejected")
 	ErrCodexLoginVerificationRequired = errors.New("additional verification is required")
 	ErrCodexLoginAccountBanned        = errors.New("Codex account is banned or deactivated")
 	ErrCodexLoginUnavailable          = errors.New("Codex login browser is unavailable")
 	ErrCodexLoginFailed               = errors.New("Codex login failed")
 
-	codexLoginMu sync.Mutex
+	codexLoginSlots        = make(chan struct{}, codexLoginSlotCount)
+	codexLoginDisplayMu    sync.Mutex
+	codexCallbackMu        sync.Mutex
+	codexCallbackServer    *http.Server
+	codexCallbackListeners = map[string]chan codexLoginCallback{}
 )
 
 type CodexLoginInput struct {
@@ -54,6 +66,8 @@ type CodexLoginInput struct {
 	Password   string
 	TOTPSecret string
 	TOTPCode   string
+
+	verification *codexVerifySession
 }
 
 type codexLoginCallback struct {
@@ -188,39 +202,68 @@ func buildCodexLoginAuthorizeURL(challenge string, state string) string {
 	return codexLoginAuthorizeURL + "?" + params.Encode()
 }
 
-func startCodexLoginCallbackServer() (*http.Server, <-chan codexLoginCallback, error) {
-	listener, err := net.Listen("tcp", codexLoginCallbackAddr)
-	if err != nil {
-		return nil, nil, err
+func registerCodexLoginCallback(state string) (<-chan codexLoginCallback, func(), error) {
+	codexCallbackMu.Lock()
+	defer codexCallbackMu.Unlock()
+	if codexCallbackServer == nil {
+		listener, err := net.Listen("tcp", codexLoginCallbackAddr)
+		if err != nil {
+			return nil, nil, err
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("/auth/callback", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			query := r.URL.Query()
+			callback := codexLoginCallback{
+				Code:  query.Get("code"),
+				State: query.Get("state"),
+				Err:   query.Get("error"),
+			}
+			codexCallbackMu.Lock()
+			callbacks := codexCallbackListeners[callback.State]
+			codexCallbackMu.Unlock()
+			if callbacks == nil {
+				http.Error(w, "invalid login state", http.StatusBadRequest)
+				return
+			}
+			select {
+			case callbacks <- callback:
+			default:
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			_, _ = w.Write([]byte("<!doctype html><html><body><p>Login complete. You can close this page.</p></body></html>"))
+		})
+		server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		codexCallbackServer = server
+		go func() {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				codexCallbackMu.Lock()
+				if codexCallbackServer == server {
+					codexCallbackServer = nil
+				}
+				codexCallbackMu.Unlock()
+			}
+		}()
 	}
 	callbacks := make(chan codexLoginCallback, 1)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/callback", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		query := r.URL.Query()
-		select {
-		case callbacks <- codexLoginCallback{
-			Code:  query.Get("code"),
-			State: query.Get("state"),
-			Err:   query.Get("error"),
-		}:
-		default:
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte("<!doctype html><html><body><p>Login complete. You can close this page.</p></body></html>"))
-	})
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		_ = server.Serve(listener)
-	}()
-	return server, callbacks, nil
+	codexCallbackListeners[state] = callbacks
+	cleanup := func() {
+		codexCallbackMu.Lock()
+		delete(codexCallbackListeners, state)
+		codexCallbackMu.Unlock()
+	}
+	return callbacks, cleanup, nil
 }
 
 func startCodexLoginDisplay() (string, func(), error) {
+	codexLoginDisplayMu.Lock()
+	defer codexLoginDisplayMu.Unlock()
+
 	xvfbPath, err := exec.LookPath("Xvfb")
 	if err != nil {
 		return "", nil, fmt.Errorf("%w: Xvfb is not installed", ErrCodexLoginUnavailable)
@@ -233,7 +276,7 @@ func startCodexLoginDisplay() (string, func(), error) {
 		}
 		display := fmt.Sprintf(":%d", displayNumber)
 		ctx, cancel := context.WithCancel(context.Background())
-		cmd := exec.CommandContext(ctx, xvfbPath, display, "-screen", "0", "1280x1024x24", "-nolisten", "tcp", "-ac")
+		cmd := exec.CommandContext(ctx, xvfbPath, display, "-screen", "0", "2560x1600x24", "-nolisten", "tcp", "-ac")
 		if err := cmd.Start(); err != nil {
 			cancel()
 			continue
@@ -275,33 +318,349 @@ func findCodexLoginBrowser() (string, error) {
 	return "", fmt.Errorf("%w: Chromium is not installed", ErrCodexLoginUnavailable)
 }
 
-func codexLoginErrorFromPage(alerts string, text string, mfaSubmitted bool) error {
-	alerts = strings.ToLower(alerts)
-	text = strings.ToLower(text)
-	combined := alerts + " " + text
-	if strings.Contains(combined, "too many attempts") || strings.Contains(combined, "temporarily locked") || strings.Contains(combined, "try again later") {
-		return fmt.Errorf("%w: rate limited", ErrCodexLoginFailed)
+type codexBrowserFingerprint struct {
+	UserAgent           string
+	Platform            string
+	UAPlatform          string
+	UAPlatformVersion   string
+	UAArchitecture      string
+	MajorVersion        string
+	Locale              string
+	AcceptLanguage      string
+	WindowWidth         int
+	WindowHeight        int
+	DeviceScaleFactor   float64
+	HardwareConcurrency int
+	DeviceMemory        int
+	WebGLVendor         string
+	WebGLRenderer       string
+	ProfileKey          string
+}
+
+var codexBrowserVersionCache sync.Map
+
+func codexBrowserMajorVersion(browserPath string) string {
+	if cached, ok := codexBrowserVersionCache.Load(browserPath); ok {
+		return cached.(string)
 	}
+	major := "156"
+	if out, err := exec.Command(browserPath, "--version").Output(); err == nil {
+		for _, field := range strings.Fields(string(out)) {
+			if field == "" || field[0] < '0' || field[0] > '9' || !strings.Contains(field, ".") {
+				continue
+			}
+			if value, _, ok := strings.Cut(field, "."); ok && value != "" {
+				if _, err := strconv.Atoi(value); err == nil {
+					major = value
+					break
+				}
+			}
+		}
+	}
+	codexBrowserVersionCache.Store(browserPath, major)
+	return major
+}
+
+func codexAccountProfileKey(email string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
+	return hex.EncodeToString(sum[:8])
+}
+
+func codexLoginProfileDir(email string) (string, error) {
+	key := "account-" + codexAccountProfileKey(email)
+	if configured := strings.TrimSpace(os.Getenv("CODEX_LOGIN_PROFILE_DIR")); configured != "" {
+		dir := filepath.Join(configured, key)
+		return dir, os.MkdirAll(dir, 0o700)
+	}
+	candidates := make([]string, 0, 2)
+	if info, err := os.Stat("/data"); err == nil && info.IsDir() {
+		candidates = append(candidates, "/data/codex-browser-profiles")
+	}
+	candidates = append(candidates, filepath.Join(os.TempDir(), "new-api-codex-browser-profiles"))
+	var lastErr error
+	for _, base := range candidates {
+		dir := filepath.Join(base, key)
+		if err := os.MkdirAll(dir, 0o700); err == nil {
+			return dir, nil
+		} else {
+			lastErr = err
+		}
+	}
+	return "", lastErr
+}
+
+func codexBrowserFingerprintForEmail(email string, browserPath string) codexBrowserFingerprint {
+	type identity struct {
+		userAgentFormat string
+		platform        string
+		uaPlatform      string
+		platformVersion string
+		architecture    string
+		gpus            [][2]string
+	}
+	major := codexBrowserMajorVersion(browserPath)
+	identities := []identity{
+		{
+			userAgentFormat: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36",
+			platform:        "Win32",
+			uaPlatform:      "Windows",
+			platformVersion: "15.0.0",
+			architecture:    "x86",
+			gpus: [][2]string{
+				{"Google Inc. (Intel)", "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+				{"Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+				{"Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon RX 580 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+			},
+		},
+		{
+			userAgentFormat: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36",
+			platform:        "MacIntel",
+			uaPlatform:      "macOS",
+			platformVersion: "15.1.0",
+			architecture:    "x86",
+			gpus: [][2]string{
+				{"Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"},
+				{"Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"},
+				{"Google Inc. (Intel Inc.)", "ANGLE (Intel Inc., Intel(R) Iris(TM) Plus Graphics 640, OpenGL 4.1)"},
+			},
+		},
+		{
+			userAgentFormat: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36",
+			platform:        "Linux x86_64",
+			uaPlatform:      "Linux",
+			platformVersion: "6.8.0",
+			architecture:    "x86",
+			gpus: [][2]string{
+				{"Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)"},
+				{"Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce GTX 1060/PCIe/SSE2, OpenGL 4.5.0)"},
+				{"Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon RX 580 Series (polaris10, LLVM 15.0.7, DRM 3.47, 6.8.0), OpenGL 4.6)"},
+			},
+		},
+	}
+	locales := []string{"en-US", "en-GB", "en-CA", "en-AU"}
+	windows := [][2]int{{1280, 800}, {1366, 768}, {1440, 900}, {1536, 864}, {1600, 900}, {1920, 1080}}
+	concurrencies := []int{4, 8, 12, 16}
+	memories := []int{4, 8}
+	scales := []float64{1, 1.25, 1.5}
+
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
+	identityChoice := identities[int(sum[0])%len(identities)]
+	gpu := identityChoice.gpus[int(sum[1])%len(identityChoice.gpus)]
+	locale := locales[int(sum[2])%len(locales)]
+	window := windows[int(sum[3])%len(windows)]
+	ua := strings.ReplaceAll(identityChoice.userAgentFormat, "{major}", major)
+	acceptLanguage := locale + ",en;q=0.9"
+	return codexBrowserFingerprint{
+		UserAgent:           ua,
+		Platform:            identityChoice.platform,
+		UAPlatform:          identityChoice.uaPlatform,
+		UAPlatformVersion:   identityChoice.platformVersion,
+		UAArchitecture:      identityChoice.architecture,
+		MajorVersion:        major,
+		Locale:              locale,
+		AcceptLanguage:      acceptLanguage,
+		WindowWidth:         window[0],
+		WindowHeight:        window[1],
+		DeviceScaleFactor:   scales[int(sum[6])%len(scales)],
+		HardwareConcurrency: concurrencies[int(sum[4])%len(concurrencies)],
+		DeviceMemory:        memories[int(sum[5])%len(memories)],
+		WebGLVendor:         gpu[0],
+		WebGLRenderer:       gpu[1],
+		ProfileKey:          hex.EncodeToString(sum[:8]),
+	}
+}
+
+func applyCodexBrowserFingerprint(fp codexBrowserFingerprint) chromedp.Action[chromedp.Void] {
+	return func(ctx context.Context, target *chromedp.Target) (chromedp.Void, error) {
+		if _, err := cdp.Call(ctx, target, page.Enable, page.EnableParams{}); err != nil {
+			return chromedp.Void{}, err
+		}
+		if _, err := cdp.Call(ctx, target, emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{
+			UserAgent:      fp.UserAgent,
+			AcceptLanguage: fp.AcceptLanguage,
+			Platform:       fp.Platform,
+			UserAgentMetadata: &emulation.UserAgentMetadata{
+				Brands: []*emulation.UserAgentBrandVersion{
+					{Brand: "Not_A Brand", Version: "24"},
+					{Brand: "Chromium", Version: fp.MajorVersion},
+					{Brand: "Google Chrome", Version: fp.MajorVersion},
+				},
+				Platform:        fp.UAPlatform,
+				PlatformVersion: fp.UAPlatformVersion,
+				Architecture:    fp.UAArchitecture,
+				Mobile:          false,
+				Bitness:         "64",
+			},
+		}); err != nil {
+			return chromedp.Void{}, err
+		}
+		_, _ = cdp.Call(ctx, target, emulation.SetHardwareConcurrencyOverride, emulation.SetHardwareConcurrencyOverrideParams{
+			HardwareConcurrency: int64(fp.HardwareConcurrency),
+		})
+		if _, err := cdp.Call(ctx, target, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+			Width:             int64(fp.WindowWidth),
+			Height:            int64(fp.WindowHeight),
+			ScreenWidth:       int64(fp.WindowWidth),
+			ScreenHeight:      int64(fp.WindowHeight),
+			DeviceScaleFactor: fp.DeviceScaleFactor,
+			Mobile:            false,
+		}); err != nil {
+			return chromedp.Void{}, err
+		}
+		languages := []string{fp.Locale, "en"}
+		langJSON, err := common.Marshal(languages)
+		if err != nil {
+			return chromedp.Void{}, err
+		}
+		script := fmt.Sprintf(`(() => {
+  const define = (obj, prop, value) => { try { Object.defineProperty(obj, prop, { get: () => value, configurable: true }); } catch (_) {} };
+  define(Navigator.prototype, 'webdriver', false);
+  define(Navigator.prototype, 'deviceMemory', %d);
+  define(Navigator.prototype, 'hardwareConcurrency', %d);
+  define(Navigator.prototype, 'platform', %q);
+  define(Navigator.prototype, 'language', %q);
+  define(Navigator.prototype, 'languages', %s);
+  const patchWebGL = (ctor) => {
+    if (!ctor || !ctor.prototype || typeof ctor.prototype.getParameter !== 'function') return;
+    const original = ctor.prototype.getParameter;
+    ctor.prototype.getParameter = function(param) {
+      if (param === 37445) return %q;
+      if (param === 37446) return %q;
+      return original.apply(this, arguments);
+    };
+  };
+  patchWebGL(window.WebGLRenderingContext);
+  patchWebGL(window.WebGL2RenderingContext);
+})();`,
+			fp.DeviceMemory,
+			fp.HardwareConcurrency,
+			fp.Platform,
+			fp.Locale,
+			string(langJSON),
+			fp.WebGLVendor,
+			fp.WebGLRenderer,
+		)
+		if _, err := cdp.Call(ctx, target, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+			Source: script,
+		}); err != nil {
+			return chromedp.Void{}, err
+		}
+		return chromedp.Void{}, nil
+	}
+}
+
+func submitCodexVerificationCode(browserCtx context.Context, code string) error {
+	stepCtx, cancel := context.WithTimeout(browserCtx, 15*time.Second)
+	defer cancel()
+	fillScript := fmt.Sprintf(`(async () => {
+  const visible = el => !!(el && (el.getClientRects().length || el.offsetWidth || el.offsetHeight));
+  const inputs = Array.from(document.querySelectorAll('input')).filter(visible);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  const setValue = (el, value) => {
+    el.focus();
+    if (setter) setter.call(el, value); else el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const digit = %q;
+  const segmented = inputs.filter(i => i.inputMode === 'numeric' && i.maxLength === 1);
+  if (segmented.length >= 4) {
+    for (let i = 0; i < segmented.length; i++) {
+      setValue(segmented[i], digit[i] || '');
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    return 'segmented';
+  }
+  const single = inputs.find(i => i.name === 'code' || i.autocomplete === 'one-time-code');
+  if (!single) return '';
+  single.setAttribute('data-codex-verification-input', 'true');
+  setValue(single, digit);
+  return 'single';
+})()`, code)
+	mode, err := chromedp.Run[string](stepCtx, chromedp.Evaluate[string](fillScript, chromedp.EvalAwaitPromise))
+	if err != nil {
+		return err
+	}
+	if mode == "" {
+		return errors.New("verification code input is not available")
+	}
+	clickScript := `(() => {
+  const visible = el => !!(el && (el.getClientRects().length || el.offsetWidth || el.offsetHeight));
+  const button = Array.from(document.querySelectorAll('button[type="submit"]')).find(b => visible(b) && !b.disabled);
+  if (!button) return false;
+  button.click();
+  return true;
+})()`
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		clicked, err := chromedp.Run[bool](stepCtx, chromedp.Evaluate[bool](clickScript))
+		if err != nil {
+			return err
+		}
+		if clicked {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("verification submit button is not available")
+		}
+		select {
+		case <-browserCtx.Done():
+			return browserCtx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func codexVisibleWindowOptions(fp codexBrowserFingerprint, display string) []chromedp.ExecAllocatorOption {
+	return []chromedp.ExecAllocatorOption{
+		chromedp.Flag("headless", false),
+		chromedp.Flag("hide-scrollbars", false),
+		chromedp.Flag("mute-audio", false),
+		chromedp.Flag("enable-automation", false),
+		chromedp.Flag("disable-extensions", false),
+		chromedp.Flag("disable-blink-features", "AutomationControlled"),
+		chromedp.Flag("window-size", fmt.Sprintf("%d,%d", fp.WindowWidth, fp.WindowHeight)),
+		chromedp.Flag("window-position", "0,0"),
+		chromedp.Flag("force-device-scale-factor", strconv.FormatFloat(fp.DeviceScaleFactor, 'f', -1, 64)),
+		chromedp.Flag("lang", fp.Locale),
+		chromedp.Flag("accept-lang", fp.AcceptLanguage),
+		chromedp.UserAgent(fp.UserAgent),
+		chromedp.Env("DISPLAY="+display, "WAYLAND_DISPLAY="),
+	}
+}
+
+func codexLoginRateLimitedFromPage(combined string) bool {
+	return strings.Contains(combined, "too many attempts") || strings.Contains(combined, "temporarily locked") || strings.Contains(combined, "try again later")
+}
+
+func codexLoginBannedFromPage(combined string) bool {
 	for _, phrase := range []string{
 		"account has been banned",
 		"account has been deactivated",
+		"account has been deleted",
 		"account has been suspended",
 		"account has been disabled",
 		"account has been permanently closed",
 		"account has been terminated",
+		"account has been closed",
+		"deleted or deactivated",
 		"account was deactivated",
+		"account was deleted",
 		"account was suspended",
 		"account was disabled",
 		"account was banned",
+		"account was closed",
 		"your account is banned",
 		"your account is deactivated",
 		"your account is suspended",
 		"your account is disabled",
 		"account is banned",
 		"account is deactivated",
+		"account is deleted",
 		"account is suspended",
 		"account is disabled",
 		"account is terminated",
+		"account is closed",
 		"permanently banned",
 		"permanently suspended",
 		"permanently deactivated",
@@ -313,13 +672,37 @@ func codexLoginErrorFromPage(alerts string, text string, mfaSubmitted bool) erro
 		"账号已被停用",
 		"账户已被禁用",
 		"账号已被禁用",
+		"账户已被删除",
+		"账号已被删除",
+		"账户已注销",
+		"账号已注销",
 	} {
 		if strings.Contains(combined, phrase) {
-			return ErrCodexLoginAccountBanned
+			return true
 		}
 	}
-	if mfaSubmitted && (strings.Contains(alerts, "incorrect") || strings.Contains(alerts, "invalid") || strings.Contains(alerts, "expired") ||
-		strings.Contains(text, "incorrect code") || strings.Contains(text, "invalid code") || strings.Contains(text, "code you entered is incorrect") || strings.Contains(text, "code has expired")) {
+	return false
+}
+
+func codexLoginCodeRejectedFromPage(alerts string, text string) bool {
+	alerts = strings.ToLower(alerts)
+	text = strings.ToLower(text)
+	return strings.Contains(alerts, "incorrect") || strings.Contains(alerts, "invalid") || strings.Contains(alerts, "expired") || strings.Contains(alerts, "wrong") ||
+		strings.Contains(text, "incorrect code") || strings.Contains(text, "invalid code") || strings.Contains(text, "code you entered is incorrect") ||
+		strings.Contains(text, "code has expired") || strings.Contains(text, "verification code is invalid") || strings.Contains(text, "verification code has expired")
+}
+
+func codexLoginErrorFromPage(alerts string, text string, mfaSubmitted bool) error {
+	alerts = strings.ToLower(alerts)
+	text = strings.ToLower(text)
+	combined := alerts + " " + text
+	if codexLoginRateLimitedFromPage(combined) {
+		return fmt.Errorf("%w: rate limited", ErrCodexLoginFailed)
+	}
+	if codexLoginBannedFromPage(combined) {
+		return ErrCodexLoginAccountBanned
+	}
+	if mfaSubmitted && codexLoginCodeRejectedFromPage(alerts, text) {
 		return ErrCodexLoginTOTPRejected
 	}
 	if strings.Contains(combined, "incorrect email address or password") || strings.Contains(combined, "incorrect password") ||
@@ -455,6 +838,27 @@ func LoginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 	return loginCodexAccount(ctx, input, proxyURL, false)
 }
 
+func acquireCodexLoginSlot(ctx context.Context, wait bool) error {
+	select {
+	case codexLoginSlots <- struct{}{}:
+		return nil
+	default:
+	}
+	if !wait {
+		return ErrCodexLoginBusy
+	}
+	select {
+	case codexLoginSlots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("%w: %w", ErrCodexLoginFailed, ctx.Err())
+	}
+}
+
+func releaseCodexLoginSlot() {
+	<-codexLoginSlots
+}
+
 func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL string, waitForSlot bool) (*CodexOAuthKey, error) {
 	email := strings.TrimSpace(input.Email)
 	password := input.Password
@@ -486,38 +890,27 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 			return nil, fmt.Errorf("%w: invalid proxy", ErrCodexLoginFailed)
 		}
 	}
-	if waitForSlot {
-		for !codexLoginMu.TryLock() {
-			timer := time.NewTimer(250 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, ctx.Err())
-			case <-timer.C:
-			}
-		}
-	} else if !codexLoginMu.TryLock() {
-		return nil, ErrCodexLoginBusy
+	verification := input.verification
+	loginCtx := ctx
+	if verification == nil {
+		var cancel context.CancelFunc
+		loginCtx, cancel = context.WithTimeout(ctx, codexLoginTimeout)
+		defer cancel()
 	}
-	defer codexLoginMu.Unlock()
-
-	loginCtx, cancel := context.WithTimeout(ctx, codexLoginTimeout)
-	defer cancel()
-
-	server, callbacks, err := startCodexLoginCallbackServer()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, err)
+	if err := acquireCodexLoginSlot(loginCtx, waitForSlot); err != nil {
+		return nil, err
 	}
-	defer func() {
-		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancelShutdown()
-		_ = server.Shutdown(shutdownCtx)
-	}()
+	defer releaseCodexLoginSlot()
 
 	verifier, challenge, state, err := newCodexLoginPKCE()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, err)
 	}
+	callbacks, unregisterCallback, err := registerCodexLoginCallback(state)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, err)
+	}
+	defer unregisterCallback()
 
 	display, cleanupDisplay, err := startCodexLoginDisplay()
 	if err != nil {
@@ -530,37 +923,19 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 		return nil, err
 	}
 
-	userDataDir, err := os.MkdirTemp("", "new-api-codex-login-*")
+	profileDir, err := codexLoginProfileDir(email)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, err)
 	}
-	defer os.RemoveAll(userDataDir)
-
-	oldDisplay, hadDisplay := os.LookupEnv("DISPLAY")
-	oldWayland, hadWayland := os.LookupEnv("WAYLAND_DISPLAY")
-	_ = os.Setenv("DISPLAY", display)
-	_ = os.Unsetenv("WAYLAND_DISPLAY")
-	defer func() {
-		if hadDisplay {
-			_ = os.Setenv("DISPLAY", oldDisplay)
-		} else {
-			_ = os.Unsetenv("DISPLAY")
-		}
-		if hadWayland {
-			_ = os.Setenv("WAYLAND_DISPLAY", oldWayland)
-		}
-	}()
+	fingerprint := codexBrowserFingerprintForEmail(email, browserPath)
 
 	options := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
 	options = append(options,
 		chromedp.ExecPath(browserPath),
-		chromedp.UserDataDir(userDataDir),
-		chromedp.VisibleWindow,
-		chromedp.WindowSize(1280, 1024),
+		chromedp.UserDataDir(profileDir),
 		chromedp.Flag("no-sandbox", true),
-		chromedp.Flag("lang", "en-US"),
-		chromedp.Flag("accept-lang", "en-US"),
 	)
+	options = append(options, codexVisibleWindowOptions(fingerprint, display)...)
 	if proxy != "" {
 		options = append(options,
 			chromedp.ProxyServer(proxy),
@@ -572,12 +947,18 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
 	defer browserCancel()
 
-	if err := chromedp.Do(browserCtx, chromedp.Navigate(buildCodexLoginAuthorizeURL(challenge, state))); err != nil {
+	if err := chromedp.Do(browserCtx,
+		applyCodexBrowserFingerprint(fingerprint),
+		chromedp.Navigate(buildCodexLoginAuthorizeURL(challenge, state)),
+	); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, err)
 	}
 
-	emailSubmitted, passwordSubmitted, mfaSubmitted, consentSubmitted := false, false, false, false
-	var emailAt, passwordAt, mfaAt, consentAt time.Time
+	emailSubmitted, passwordSubmitted, consentSubmitted := false, false, false
+	var emailAt, passwordAt, consentAt time.Time
+	var pendingSub *codexVerifySubmission
+	submittedKind := ""
+	var submittedAt time.Time
 	start := time.Now()
 
 	for {
@@ -591,20 +972,21 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 			}
 			return exchangeCodexLoginCode(loginCtx, proxy, callback.Code, verifier)
 		case <-loginCtx.Done():
-			return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
+			return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
 		default:
 		}
 
 		snapshot, err := chromedp.Run[codexLoginPageSnapshot](browserCtx, chromedp.Evaluate[codexLoginPageSnapshot](codexLoginSnapshotJS))
 		if err != nil {
 			if loginCtx.Err() != nil {
-				return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
+				return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
 			}
 			time.Sleep(codexLoginPollInterval)
 			continue
 		}
 		lowerText := strings.ToLower(snapshot.Text)
 		lowerAlerts := strings.ToLower(snapshot.Alerts)
+		combined := lowerAlerts + " " + lowerText
 
 		if strings.Contains(strings.ToLower(snapshot.Title), "just a moment") ||
 			strings.Contains(lowerText, "performing security verification") ||
@@ -616,12 +998,88 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 			continue
 		}
 
-		if isCodexLoginVerificationPage(snapshot.URL, lowerText) {
-			return nil, ErrCodexLoginVerificationRequired
+		if codexLoginRateLimitedFromPage(combined) {
+			return nil, fmt.Errorf("%w: rate limited", ErrCodexLoginFailed)
+		}
+		if codexLoginBannedFromPage(combined) {
+			return nil, ErrCodexLoginAccountBanned
 		}
 
-		if err := codexLoginErrorFromPage(lowerAlerts, lowerText, mfaSubmitted); err != nil {
-			return nil, err
+		if submittedKind != "" && codexLoginCodeRejectedFromPage(lowerAlerts, lowerText) {
+			if pendingSub != nil && verification != nil {
+				outcome := CodexVerifyOutcome{
+					Code:    "codex_totp_rejected",
+					Message: "The TOTP verification code was rejected. Try again.",
+				}
+				if submittedKind == CodexVerifyKindEmail {
+					outcome.Code = "codex_email_code_rejected"
+					outcome.Message = "The email verification code was rejected. Try again."
+				}
+				verification.reply(pendingSub, outcome)
+				pendingSub = nil
+				submittedKind = ""
+				submittedAt = time.Time{}
+			} else if submittedKind == CodexVerifyKindEmail {
+				return nil, ErrCodexLoginEmailCodeRejected
+			} else {
+				return nil, ErrCodexLoginTOTPRejected
+			}
+		}
+
+		emailVerificationPage := isCodexLoginVerificationPage(snapshot.URL, lowerText)
+		codePage := snapshot.HasCode || strings.Contains(snapshot.URL, "/mfa-challenge")
+		if submittedKind == "" && !emailVerificationPage && !codePage {
+			if err := codexLoginErrorFromPage(lowerAlerts, lowerText, false); err != nil {
+				return nil, err
+			}
+		}
+
+		if emailVerificationPage && submittedKind == CodexVerifyKindTOTP {
+			if pendingSub != nil && verification != nil {
+				verification.reply(pendingSub, codexVerifyNeedOutcome(CodexVerifyKindEmail))
+				pendingSub = nil
+			}
+			submittedKind = ""
+			submittedAt = time.Time{}
+		}
+
+		if emailVerificationPage {
+			if !snapshot.HasCode {
+				time.Sleep(codexLoginPollInterval)
+				continue
+			}
+			if submittedKind == "" {
+				if verification == nil {
+					return nil, ErrCodexLoginVerificationRequired
+				}
+				sub, waitErr := verification.wait(loginCtx, CodexVerifyKindEmail)
+				if waitErr != nil {
+					return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, waitErr)
+				}
+				pendingSub = sub
+				if submitErr := submitCodexVerificationCode(browserCtx, sub.code); submitErr != nil {
+					if loginCtx.Err() != nil {
+						return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
+					}
+					verification.reply(sub, CodexVerifyOutcome{Code: "codex_login_failed", Message: "Codex login failed. Please try again."})
+					pendingSub = nil
+					time.Sleep(codexLoginPollInterval)
+					continue
+				}
+				submittedKind = CodexVerifyKindEmail
+				submittedAt = time.Now()
+			} else if time.Since(submittedAt) > 15*time.Second {
+				if pendingSub != nil && verification != nil {
+					verification.reply(pendingSub, CodexVerifyOutcome{Code: "codex_email_code_rejected", Message: "The email verification code was rejected. Try again."})
+					pendingSub = nil
+					submittedKind = ""
+					submittedAt = time.Time{}
+				} else {
+					return nil, ErrCodexLoginEmailCodeRejected
+				}
+			}
+			time.Sleep(codexLoginPollInterval)
+			continue
 		}
 
 		if snapshot.HasPassword {
@@ -634,7 +1092,7 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 				stepCancel()
 				if err != nil {
 					if loginCtx.Err() != nil {
-						return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
+						return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
 					}
 				} else {
 					passwordSubmitted = true
@@ -647,42 +1105,88 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 			continue
 		}
 
-		if snapshot.HasCode || strings.Contains(snapshot.URL, "/mfa-challenge") {
-			if len(totpKey) == 0 && providedTOTPCode == "" {
+		if codePage {
+			if !snapshot.HasCode {
+				if submittedKind == CodexVerifyKindTOTP && time.Since(submittedAt) > 10*time.Second {
+					if pendingSub != nil && verification != nil {
+						verification.reply(pendingSub, CodexVerifyOutcome{Code: "codex_totp_rejected", Message: "The TOTP verification code was rejected. Try again."})
+						pendingSub = nil
+						submittedKind = ""
+						submittedAt = time.Time{}
+					} else {
+						return nil, ErrCodexLoginTOTPRejected
+					}
+				}
+				time.Sleep(codexLoginPollInterval)
+				continue
+			}
+
+			if submittedKind == CodexVerifyKindEmail {
+				if len(totpKey) == 0 && pendingSub != nil && verification != nil {
+					verification.reply(pendingSub, CodexVerifyOutcome{
+						Need:    CodexVerifyKindTOTP,
+						Code:    "codex_totp_required",
+						Message: "Email verification code accepted. Enter the TOTP verification code.",
+					})
+					pendingSub = nil
+				}
+				submittedKind = ""
+				submittedAt = time.Time{}
+			}
+
+			if submittedKind == CodexVerifyKindTOTP {
+				if time.Since(submittedAt) > 10*time.Second {
+					if pendingSub != nil && verification != nil {
+						verification.reply(pendingSub, CodexVerifyOutcome{Code: "codex_totp_rejected", Message: "The TOTP verification code was rejected. Try again."})
+						pendingSub = nil
+						submittedKind = ""
+						submittedAt = time.Time{}
+					} else {
+						return nil, ErrCodexLoginTOTPRejected
+					}
+				}
+				time.Sleep(codexLoginPollInterval)
+				continue
+			}
+
+			code := ""
+			switch {
+			case len(totpKey) > 0:
+				if wait := codexTOTPBoundaryWait(time.Now()); wait > 0 {
+					timer := time.NewTimer(wait)
+					select {
+					case <-timer.C:
+					case <-loginCtx.Done():
+						timer.Stop()
+						return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
+					}
+				}
+				code = generateCodexTOTP(totpKey, time.Now())
+			case providedTOTPCode != "":
+				code = providedTOTPCode
+			case verification != nil:
+				sub, waitErr := verification.wait(loginCtx, CodexVerifyKindTOTP)
+				if waitErr != nil {
+					return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, waitErr)
+				}
+				pendingSub = sub
+				code = sub.code
+			default:
 				return nil, ErrCodexLoginTOTPRequired
 			}
-			if !mfaSubmitted {
-				code := providedTOTPCode
-				if code == "" {
-					if wait := codexTOTPBoundaryWait(time.Now()); wait > 0 {
-						timer := time.NewTimer(wait)
-						select {
-						case <-timer.C:
-						case <-loginCtx.Done():
-							timer.Stop()
-							return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
-						}
-					}
-					code = generateCodexTOTP(totpKey, time.Now())
+			if submitErr := submitCodexVerificationCode(browserCtx, code); submitErr != nil {
+				if loginCtx.Err() != nil {
+					return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
 				}
-				stepCtx, stepCancel := context.WithTimeout(browserCtx, 10*time.Second)
-				err = chromedp.Do(stepCtx,
-					chromedp.SendKeys(chromedp.CSS(`input[name="code"]`), code),
-					chromedp.WaitEnabled(chromedp.CSS(`button[type="submit"]`)),
-					chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
-				)
-				stepCancel()
-				if err != nil {
-					if loginCtx.Err() != nil {
-						return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
-					}
-				} else {
-					mfaSubmitted = true
-					mfaAt = time.Now()
+				if pendingSub != nil && verification != nil {
+					verification.reply(pendingSub, CodexVerifyOutcome{Code: "codex_login_failed", Message: "Codex login failed. Please try again."})
+					pendingSub = nil
 				}
-			} else if time.Since(mfaAt) > 10*time.Second {
-				return nil, ErrCodexLoginTOTPRejected
+				time.Sleep(codexLoginPollInterval)
+				continue
 			}
+			submittedKind = CodexVerifyKindTOTP
+			submittedAt = time.Now()
 			time.Sleep(codexLoginPollInterval)
 			continue
 		}
@@ -697,7 +1201,7 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 				stepCancel()
 				if err != nil {
 					if loginCtx.Err() != nil {
-						return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
+						return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
 					}
 				} else {
 					emailSubmitted = true
@@ -721,7 +1225,7 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 				stepCancel()
 				if err != nil {
 					if loginCtx.Err() != nil {
-						return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
+						return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
 					}
 				} else {
 					consentSubmitted = true
@@ -736,7 +1240,7 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 
 		select {
 		case <-loginCtx.Done():
-			return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, loginCtx.Err())
+			return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
 		default:
 		}
 		time.Sleep(codexLoginPollInterval)

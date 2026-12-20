@@ -37,6 +37,7 @@ vi.mock('@/features/channels/api', async (importOriginal) => {
     getCodexAccountResetCredits: vi.fn(),
     resetCodexAccountUsage: vi.fn(),
     refreshCodexPoolAccount: vi.fn(),
+    verifyCodexPoolAccount: vi.fn(),
     updateCodexPoolAccountStatus: vi.fn(),
     deleteCodexPoolAccount: vi.fn(),
   }
@@ -64,6 +65,9 @@ beforeEach(() => {
     data: { proxy: 'http://127.0.0.1:7890' },
   })
   vi.mocked(channelApi.updateCodexPoolProxy).mockResolvedValue({
+    success: true,
+  })
+  vi.mocked(channelApi.verifyCodexPoolAccount).mockResolvedValue({
     success: true,
   })
   vi.mocked(channelApi.getCodexAccountUsage).mockResolvedValue({
@@ -111,6 +115,8 @@ describe('account pool', () => {
             ...account,
             id: 31,
             email: 'banned@example.com',
+            status: 3,
+            disabled_reason: 'Account banned',
             auth_status: 'banned',
           },
           {
@@ -118,6 +124,8 @@ describe('account pool', () => {
             id: 32,
             email: 'verify@example.com',
             auth_status: 'email_verification_required',
+            verification_type: 'email',
+            has_totp: true,
           },
         ],
         total: 2,
@@ -127,8 +135,82 @@ describe('account pool', () => {
 
     const banned = await screen.findByText('Account banned')
     expect(banned).toHaveClass('text-destructive')
+    expect(screen.getByText('Disabled')).toBeInTheDocument()
     const verification = screen.getByText('Email verification required')
     expect(verification).toHaveClass('text-destructive')
+  })
+
+  test('submits the email verification code for a pending account', async () => {
+    const user = userEvent.setup()
+    vi.mocked(channelApi.getCodexPoolAccounts).mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            ...account,
+            id: 32,
+            email: 'verify@example.com',
+            auth_status: 'email_verification_required',
+            verification_type: 'email',
+            has_totp: true,
+          },
+        ],
+        total: 1,
+      },
+    })
+    renderPage()
+
+    const input = await screen.findByLabelText('Verify email code')
+    await user.type(input, '123456')
+    await user.click(screen.getByRole('button', { name: 'Verify' }))
+    await waitFor(() =>
+      expect(channelApi.verifyCodexPoolAccount).toHaveBeenCalledWith(32, {
+        code: '123456',
+        kind: 'email',
+      })
+    )
+  })
+
+  test('shows the TOTP verification input and an inline rejection message', async () => {
+    const user = userEvent.setup()
+    vi.mocked(channelApi.getCodexPoolAccounts).mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            ...account,
+            id: 33,
+            email: 'totp@example.com',
+            auth_status: 'totp_verification_required',
+            verification_type: 'totp',
+            has_totp: false,
+          },
+        ],
+        total: 1,
+      },
+    })
+    vi.mocked(channelApi.verifyCodexPoolAccount).mockResolvedValue({
+      success: false,
+      code: 'codex_totp_rejected',
+      message_key: 'The TOTP verification code was rejected. Try again.',
+      message: 'The TOTP verification code was rejected. Try again.',
+    })
+    renderPage()
+
+    const input = await screen.findByLabelText('Verify TOTP code')
+    await user.type(input, '654321')
+    await user.click(screen.getByRole('button', { name: 'Verify' }))
+    await waitFor(() =>
+      expect(channelApi.verifyCodexPoolAccount).toHaveBeenCalledWith(33, {
+        code: '654321',
+        kind: 'totp',
+      })
+    )
+    const feedback = await screen.findByRole('alert')
+    expect(feedback).toHaveTextContent(
+      'The TOTP verification code was rejected. Try again.'
+    )
+    expect(feedback).toHaveClass('text-destructive')
   })
 
   test('switches to the reserved WorkBuddy tab and back', async () => {

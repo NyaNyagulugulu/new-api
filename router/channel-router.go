@@ -60,6 +60,7 @@ var channelPermissionRoutes = []permissionRoute{
 	{method: http.MethodGet, path: "/pool/codex", permission: authz.ChannelRead, handler: controller.ListCodexAccounts},
 	{method: http.MethodPost, path: "/pool/codex", permission: authz.ChannelSensitiveWrite, handler: controller.CreateCodexAccount},
 	{method: http.MethodPost, path: "/pool/codex/login", permission: authz.ChannelSensitiveWrite, handler: controller.LoginCodexAccount},
+	{method: http.MethodPost, path: "/pool/codex/:id/verify", permission: authz.ChannelSensitiveWrite, handler: controller.VerifyCodexAccount},
 	{method: http.MethodPut, path: "/pool/codex/:id", permission: authz.ChannelSensitiveWrite, handler: controller.UpdateCodexAccount},
 	{method: http.MethodDelete, path: "/pool/codex/:id", permission: authz.ChannelSensitiveWrite, handler: controller.DeleteCodexAccount},
 	{method: http.MethodPost, path: "/pool/codex/:id/refresh", permission: authz.ChannelSensitiveWrite, handler: controller.RefreshCodexAccount},

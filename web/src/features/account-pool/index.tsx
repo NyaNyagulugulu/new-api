@@ -50,8 +50,12 @@ import {
 } from '@/features/channels/api'
 import { CodexUsageDialog } from '@/features/channels/components/dialogs/codex-usage-dialog'
 import { handleServerError } from '@/lib/handle-server-error'
-import { requireServerSuccess } from '@/lib/server-error-message'
+import {
+  requireServerSuccess,
+  translateServerText,
+} from '@/lib/server-error-message'
 
+import { AccountVerificationForm } from './components/account-verification-form'
 import { AddAccountDialog } from './components/add-account-dialog'
 import { PoolProxySettingsDialog } from './components/pool-proxy-settings-dialog'
 
@@ -119,6 +123,7 @@ type AccountRowProps = {
   onToggle: () => void
   onDelete: () => void
   onUsage: () => void
+  onVerifyChanged: () => void
   busy: boolean
 }
 
@@ -133,6 +138,12 @@ function AccountAuthStatus(props: { status?: string }) {
       return (
         <div className='text-destructive text-xs'>
           {t('Email verification required')}
+        </div>
+      )
+    case 'totp_verification_required':
+      return (
+        <div className='text-destructive text-xs'>
+          {t('TOTP verification required')}
         </div>
       )
     case 'reauth_required':
@@ -158,6 +169,12 @@ function AccountRow(props: AccountRowProps) {
   const { t } = useTranslation()
   const usage = usageFor(props.usage)
   const enabled = props.account.status === 1
+  const verificationKind =
+    props.account.verification_type === 'email' ||
+    props.account.verification_type === 'totp'
+      ? props.account.verification_type
+      : null
+  const banned = props.account.auth_status === 'banned'
   return (
     <Card size='sm'>
       <CardContent className='grid gap-4 p-4 lg:grid-cols-[minmax(200px,1.3fr)_90px_minmax(150px,1fr)_minmax(150px,1fr)_auto] lg:items-center'>
@@ -170,15 +187,26 @@ function AccountRow(props: AccountRowProps) {
                 {t('Invalid credentials')}
               </div>
             )}
-            {props.account.status !== 1 && (
-              <div className='text-muted-foreground text-xs'>
-                {props.account.disabled_reason || t('Disabled')}
-              </div>
-            )}
+            {props.account.status !== 1 &&
+              props.account.auth_status !== 'banned' && (
+                <div className='text-muted-foreground text-xs'>
+                  {props.account.disabled_reason
+                    ? translateServerText(t, props.account.disabled_reason)
+                    : t('Disabled')}
+                </div>
+              )}
           </div>
           <div className='text-muted-foreground mt-1 truncate text-xs'>
             #{props.account.id} · {props.account.name}
           </div>
+          {verificationKind !== null && props.account.status !== 2 && (
+            <AccountVerificationForm
+              key={`${props.account.id}-${verificationKind}`}
+              accountId={props.account.id}
+              kind={verificationKind}
+              onChanged={props.onVerifyChanged}
+            />
+          )}
         </div>
         <div>
           <StatusBadge
@@ -217,7 +245,7 @@ function AccountRow(props: AccountRowProps) {
             variant='ghost'
             size='icon-sm'
             onClick={props.onToggle}
-            disabled={props.busy}
+            disabled={props.busy || banned}
             aria-label={enabled ? t('Disable') : t('Enable')}
           >
             {enabled ? <PowerOff /> : <Power />}
@@ -259,7 +287,16 @@ export function AccountPool() {
   const accountsQuery = useQuery({
     queryKey: ['account-pool', 'codex'],
     queryFn: async () => requireServerSuccess(await getCodexPoolAccounts()),
-    refetchInterval: 60_000,
+    refetchInterval: (query) => {
+      const items = query.state.data?.data?.items ?? []
+      return items.some(
+        (account) =>
+          account.auth_status === 'relogin_pending' ||
+          account.verification_pending === true
+      )
+        ? 5_000
+        : 60_000
+    },
   })
   const accounts = accountsQuery.data?.data?.items ?? EMPTY_ACCOUNTS
   const visibleAccounts = useMemo(() => {
@@ -365,6 +402,7 @@ export function AccountPool() {
             }
             onDelete={() => setDeleteTarget(account)}
             onUsage={() => void showUsage(account)}
+            onVerifyChanged={() => void invalidate()}
           />
         ))}
       </div>

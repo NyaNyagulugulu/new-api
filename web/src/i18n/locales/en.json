@@ -8297,6 +8297,21 @@
     "This account requires a TOTP secret or verification code to sign in.": "This account requires a TOTP secret or verification code to sign in.",
     "Enter a valid Base32 TOTP secret or 6-digit code": "Enter a valid Base32 TOTP secret or 6-digit code",
     "Enter a 6-digit TOTP verification code": "Enter a 6-digit TOTP verification code",
-    "The TOTP verification code was rejected. Check the secret or code and try again.": "The TOTP verification code was rejected. Check the secret or code and try again."
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "The TOTP verification code was rejected. Check the secret or code and try again.",
+    "Verify email code": "Verify email code",
+    "Verify TOTP code": "Verify TOTP code",
+    "Email verification code": "Email verification code",
+    "TOTP verification code": "TOTP verification code",
+    "TOTP verification required": "TOTP verification required",
+    "Verification succeeded": "Verification succeeded",
+    "Enter a 6-digit verification code": "Enter a 6-digit verification code",
+    "The email verification code was rejected. Try again.": "The email verification code was rejected. Try again.",
+    "The TOTP verification code was rejected. Try again.": "The TOTP verification code was rejected. Try again.",
+    "Email verification code accepted. Enter the TOTP verification code.": "Email verification code accepted. Enter the TOTP verification code.",
+    "Enter the email verification code.": "Enter the email verification code.",
+    "Enter the TOTP verification code.": "Enter the TOTP verification code.",
+    "Verification timed out. Please try again.": "Verification timed out. Please try again.",
+    "Verification is not available for this account.": "Verification is not available for this account.",
+    "Enter a valid verification code.": "Enter a valid verification code."
   }
 }

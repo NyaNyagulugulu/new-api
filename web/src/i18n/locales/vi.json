@@ -8297,6 +8297,21 @@
     "This account requires a TOTP secret or verification code to sign in.": "Tài khoản này cần mã bí mật hoặc mã xác minh TOTP để đăng nhập.",
     "Enter a valid Base32 TOTP secret or 6-digit code": "Nhập mã bí mật TOTP Base32 hợp lệ hoặc mã 6 chữ số",
     "Enter a 6-digit TOTP verification code": "Nhập mã xác minh TOTP gồm 6 chữ số",
-    "The TOTP verification code was rejected. Check the secret or code and try again.": "Mã xác minh TOTP bị từ chối. Hãy kiểm tra mã bí mật hoặc mã xác minh và thử lại."
+    "The TOTP verification code was rejected. Check the secret or code and try again.": "Mã xác minh TOTP bị từ chối. Hãy kiểm tra mã bí mật hoặc mã xác minh và thử lại.",
+    "Verify email code": "Xác minh mã email",
+    "Verify TOTP code": "Xác minh mã TOTP",
+    "Email verification code": "Mã xác minh email",
+    "TOTP verification code": "Mã xác minh TOTP",
+    "TOTP verification required": "Cần xác minh TOTP",
+    "Verification succeeded": "Xác minh thành công",
+    "Enter a 6-digit verification code": "Nhập mã xác minh gồm 6 chữ số",
+    "The email verification code was rejected. Try again.": "Mã xác minh email bị từ chối. Hãy thử lại.",
+    "The TOTP verification code was rejected. Try again.": "Mã xác minh TOTP bị từ chối. Hãy thử lại.",
+    "Email verification code accepted. Enter the TOTP verification code.": "Mã email đã được chấp nhận. Nhập mã xác minh TOTP.",
+    "Enter the email verification code.": "Nhập mã xác minh email.",
+    "Enter the TOTP verification code.": "Nhập mã xác minh TOTP.",
+    "Verification timed out. Please try again.": "Xác minh đã hết hạn. Hãy thử lại.",
+    "Verification is not available for this account.": "Tài khoản này không thể xác minh.",
+    "Enter a valid verification code.": "Nhập mã xác minh hợp lệ."
   }
 }

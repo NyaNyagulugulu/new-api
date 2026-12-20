@@ -122,6 +122,13 @@ export function getServerErrorMessageKey(value: unknown): string | null {
   return null
 }
 
+export function getServerErrorCode(value: unknown): string | undefined {
+  for (const source of getServerErrorSources(value)) {
+    if (typeof source.code === 'string' && source.code) return source.code
+  }
+  return undefined
+}
+
 export function getServerErrorStatus(value: unknown): number | undefined {
   for (const source of getServerErrorSources(value)) {
     const status = isRecord(source.response)
