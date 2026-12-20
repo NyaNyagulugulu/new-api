@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -346,6 +347,7 @@ func TestCodexVerificationKindForAccount(t *testing.T) {
 		{name: "email", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusEmailVerificationNeeded, PasswordCiphertext: "pw"}, want: CodexVerifyKindEmail},
 		{name: "totp", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusTOTPVerificationNeeded, PasswordCiphertext: "pw"}, want: CodexVerifyKindTOTP},
 		{name: "missing totp secret", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusReauthRequired, PasswordCiphertext: "pw"}, want: CodexVerifyKindTOTP},
+		{name: "failed login without totp secret", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusLoginFailed, PasswordCiphertext: "pw"}, want: CodexVerifyKindTOTP},
 		{name: "stored totp does not need code", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusReauthRequired, PasswordCiphertext: "pw", TOTPSecretCiphertext: "totp"}, want: ""},
 		{name: "banned", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusBanned, PasswordCiphertext: "pw"}, want: ""},
 		{name: "active", account: model.CodexAccount{AuthStatus: model.CodexAuthStatusActive, PasswordCiphertext: "pw"}, want: ""},
@@ -354,6 +356,19 @@ func TestCodexVerificationKindForAccount(t *testing.T) {
 			assert.Equal(t, tc.want, CodexVerificationKindForAccount(&tc.account))
 		})
 	}
+}
+
+func TestCodexNavigationRetryableErrors(t *testing.T) {
+	for _, message := range []string{
+		"page load error net::ERR_CERT_VERIFIER_CHANGED",
+		"net::ERR_CONNECTION_RESET",
+		"net::ERR_TUNNEL_CONNECTION_FAILED",
+	} {
+		assert.True(t, isRetryableCodexNavigationError(errors.New(message)), message)
+		assert.True(t, isTransientCodexLoginError(fmt.Errorf("%w: %s", ErrCodexLoginFailed, message)), message)
+	}
+	assert.False(t, isRetryableCodexNavigationError(errors.New("net::ERR_CERT_AUTHORITY_INVALID")))
+	assert.False(t, isTransientCodexLoginError(ErrCodexLoginInvalidCredentials))
 }
 
 func TestCodexVerifySessionRoutesMismatchedCode(t *testing.T) {
@@ -491,6 +506,30 @@ func TestReloginCodexAccountFinishesVerificationSession(t *testing.T) {
 			assert.Equal(t, tc.wantCode, outcome.Code)
 		})
 	}
+}
+
+func TestReloginCodexAccountPreservesVerificationStatusOnTransientError(t *testing.T) {
+	newCodexAuthTestDB(t)
+	account, err := SaveCodexAccountLogin(CodexLoginInput{
+		Email:    "user@example.com",
+		Password: "stored-password",
+	}, &CodexOAuthKey{AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", Email: "user@example.com"}, "")
+	require.NoError(t, err)
+	require.NoError(t, model.UpdateCodexAccount(account.Id, map[string]any{"auth_status": model.CodexAuthStatusTOTPVerificationNeeded}))
+	t.Cleanup(func() { ClearPoolAccountCooldown(account.Id) })
+	session := registerCodexVerifySession(account.Id)
+	t.Cleanup(func() { session.finish(CodexVerifyOutcome{}) })
+
+	reloginCodexAccountWithSession(context.Background(), account.Id, func(context.Context, CodexLoginInput, string) (*CodexOAuthKey, error) {
+		return nil, fmt.Errorf("%w: page load error net::ERR_CERT_VERIFIER_CHANGED", ErrCodexLoginFailed)
+	}, session, true)
+
+	var stored model.CodexAccount
+	require.NoError(t, model.DB.First(&stored, account.Id).Error)
+	assert.Equal(t, model.CodexAuthStatusTOTPVerificationNeeded, stored.AuthStatus)
+	outcome, finished := session.finishOutcome()
+	require.True(t, finished)
+	assert.Equal(t, "codex_login_failed", outcome.Code)
 }
 
 func TestRefreshCodexOAuthTokenClassifiesInvalidatedSession(t *testing.T) {

@@ -357,7 +357,8 @@ func CodexVerificationKindForAccount(account *model.CodexAccount) string {
 		return CodexVerifyKindEmail
 	case model.CodexAuthStatusTOTPVerificationNeeded:
 		return CodexVerifyKindTOTP
-	case model.CodexAuthStatusReauthRequired:
+	case model.CodexAuthStatusReauthRequired,
+		model.CodexAuthStatusLoginFailed:
 		if hasPassword && !hasTOTP {
 			return CodexVerifyKindTOTP
 		}

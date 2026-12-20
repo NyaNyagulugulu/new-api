@@ -240,6 +240,8 @@ func reloginCodexAccountWithSession(
 		outcome = CodexVerifyOutcome{Code: "codex_account_banned", Message: "This account has been banned or deactivated."}
 		return
 	}
+	originalAuthStatus := account.AuthStatus
+	hasStoredTOTP := strings.TrimSpace(account.TOTPSecretCiphertext) != ""
 	if !force {
 		switch account.AuthStatus {
 		case model.CodexAuthStatusReauthRequired,
@@ -309,6 +311,30 @@ func reloginCodexAccountWithSession(
 			MarkPoolAccountCooldown(accountID, maxPoolAccountCooldown)
 			common.SysError(common.LogText("codex account automatic re-login: account_id=%d verification timed out", accountID))
 			outcome = CodexVerifyOutcome{Code: "codex_verification_expired", Message: "Verification timed out. Please try again."}
+			return
+		}
+		if isTransientCodexLoginError(err) {
+			retryStatus := originalAuthStatus
+			switch originalAuthStatus {
+			case model.CodexAuthStatusEmailVerificationNeeded,
+				model.CodexAuthStatusTOTPVerificationNeeded,
+				model.CodexAuthStatusReauthRequired:
+			default:
+				if strings.TrimSpace(account.PasswordCiphertext) != "" && !hasStoredTOTP {
+					retryStatus = model.CodexAuthStatusTOTPVerificationNeeded
+				} else {
+					retryStatus = model.CodexAuthStatusReloginPending
+				}
+			}
+			MarkPoolAccountCooldown(accountID, defaultPoolAccountCooldown)
+			if updateErr := model.UpdateCodexAccount(accountID, map[string]any{
+				"auth_status":       retryStatus,
+				"auth_updated_time": time.Now().Unix(),
+			}); updateErr != nil {
+				common.SysError(common.LogText("codex account automatic re-login: save retry status account_id=%d failed: %v", accountID, updateErr))
+			}
+			common.SysError(common.LogText("codex account automatic re-login failed: account_id=%d status=%s error=%v", accountID, retryStatus, err))
+			outcome = CodexVerifyOutcome{Code: "codex_login_failed", Message: "Codex login failed. Please try again."}
 			return
 		}
 		status := model.CodexAuthStatusLoginFailed

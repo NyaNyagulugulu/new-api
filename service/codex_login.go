@@ -629,6 +629,43 @@ func codexVisibleWindowOptions(fp codexBrowserFingerprint, display string) []chr
 	}
 }
 
+func isRetryableCodexNavigationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := err.Error()
+	for _, marker := range []string{
+		"ERR_CERT_VERIFIER_CHANGED",
+		"ERR_NETWORK_CHANGED",
+		"ERR_CONNECTION_CLOSED",
+		"ERR_CONNECTION_RESET",
+		"ERR_CONNECTION_TIMED_OUT",
+		"ERR_TIMED_OUT",
+		"ERR_TUNNEL_CONNECTION_FAILED",
+		"ERR_PROXY_CONNECTION_FAILED",
+		"ERR_EMPTY_RESPONSE",
+		"ERR_SSL_PROTOCOL_ERROR",
+	} {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTransientCodexLoginError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	message := err.Error()
+	return strings.Contains(message, "page load error") ||
+		strings.Contains(message, "net::ERR_") ||
+		strings.Contains(message, "context deadline exceeded")
+}
+
 func codexLoginRateLimitedFromPage(combined string) bool {
 	return strings.Contains(combined, "too many attempts") || strings.Contains(combined, "temporarily locked") || strings.Contains(combined, "try again later")
 }
@@ -947,11 +984,29 @@ func loginCodexAccount(ctx context.Context, input CodexLoginInput, proxyURL stri
 	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
 	defer browserCancel()
 
-	if err := chromedp.Do(browserCtx,
-		applyCodexBrowserFingerprint(fingerprint),
-		chromedp.Navigate(buildCodexLoginAuthorizeURL(challenge, state)),
-	); err != nil {
+	if err := chromedp.Do(browserCtx, applyCodexBrowserFingerprint(fingerprint)); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, err)
+	}
+	authorizeURL := buildCodexLoginAuthorizeURL(challenge, state)
+	var navigationErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		navigationErr = chromedp.Do(browserCtx, chromedp.Navigate(authorizeURL))
+		if navigationErr == nil {
+			break
+		}
+		if !isRetryableCodexNavigationError(navigationErr) || attempt == 3 {
+			break
+		}
+		timer := time.NewTimer(time.Duration(attempt) * 400 * time.Millisecond)
+		select {
+		case <-timer.C:
+		case <-loginCtx.Done():
+			timer.Stop()
+			return nil, fmt.Errorf("%w: %w", ErrCodexLoginFailed, loginCtx.Err())
+		}
+	}
+	if navigationErr != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCodexLoginFailed, navigationErr)
 	}
 
 	emailSubmitted, passwordSubmitted, consentSubmitted := false, false, false
